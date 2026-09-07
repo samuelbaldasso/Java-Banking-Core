@@ -1,6 +1,6 @@
 # Banking Ledger Core System
 
-A **production-ready** banking ledger system implementing double-entry bookkeeping principles with **enterprise-grade architectural patterns**, designed for high-integrity financial transaction processing in distributed systems.
+A learning project implementing double-entry bookkeeping principles with distributed-systems architectural patterns, built to work through the design of a high-integrity financial transaction engine. Not deployed to production or load-tested at scale — see the Production Checklist below for exactly what's implemented vs. what's still open.
 
 ## 🎯 Features
 
@@ -12,8 +12,8 @@ A **production-ready** banking ledger system implementing double-entry bookkeepi
 - ✅ **Transactional Outbox Pattern** - Guaranteed event delivery to Kafka
 - ✅ **On-Demand Balance Calculation** - Derived from ledger entries with snapshot optimization
 - ✅ **REST API** - Complete CRUD with RFC 7807 error handling
-- ✅ **OAuth2/JWT Authentication** - Enterprise-grade security with Keycloak
-- ✅ **Data Encryption at Rest** - AES-256 encryption for sensitive data
+- ✅ **OAuth2/JWT Authentication** - Keycloak-backed auth
+- ✅ **Data Encryption at Rest** - AES-256 encryption for sensitive fields
 - ✅ **Role-Based Access Control** - Fine-grained permissions (ADMIN, USER)
 
 ---
@@ -166,12 +166,12 @@ Reversal Transaction:
 **Hybrid Approach**:
 ```sql
 -- Calculate balance from last snapshot + new entries
-SELECT 
+SELECT
   snapshot.balance + SUM(entries.amount)
-FROM 
+FROM
   balance_snapshots snapshot
   LEFT JOIN ledger_entries entries ON ...
-WHERE 
+WHERE
   entries.recorded_at > snapshot.snapshot_time
 ```
 
@@ -182,8 +182,7 @@ WHERE
 
 **Snapshot Strategy**:
 - Created nightly via scheduled job (`SnapshotScheduler`)
-- Reduces query window from "all time" to "since last snapshot"
-- 100x faster balance queries for old accounts
+- Reduces query window from "all time" to "since last snapshot" — expected to meaningfully speed up balance queries for old accounts (not yet benchmarked)
 
 ### 6. **Multi-Currency Enforcement** 💰
 
@@ -239,10 +238,10 @@ if (debits.compareTo(credits) != 0) {
 **Decision**: Use Keycloak as the identity provider instead of Spring Security's in-memory users.
 
 **Why?**
-- **Enterprise-Ready**: Industry-standard OAuth2/OIDC implementation
+- **Standard**: Widely-used OAuth2/OIDC implementation
 - **Scalability**: Stateless JWT tokens, no session management
 - **Features**: SSO, MFA, user federation out-of-the-box
-- **Trade-off**: Additional infrastructure vs. production-grade security
+- **Trade-off**: Additional infrastructure vs. production-grade security tooling
 
 **Token Flow**:
 ```
@@ -265,9 +264,9 @@ API → Processes request
 **Decision**: Encrypt sensitive fields (account numbers) using AES-256-GCM with JPA converters.
 
 **Why?**
-- **Compliance**: PCI-DSS, GDPR, SOX requirements
+- **Compliance intent**: PCI-DSS, GDPR, SOX-style requirements
 - **Defense in Depth**: Protection even if database is compromised
-- **Trade-off**: ~5% performance overhead vs. regulatory compliance
+- **Trade-off**: Some performance overhead vs. this class of compliance requirement
 
 **Implementation**:
 ```java
@@ -277,7 +276,7 @@ private String accountNumber;  // Encrypted in DB
 
 **Key Management**:
 - ⚠️ **Development**: Key in `application.yaml` (for testing only)
-- ✅ **Production**: Must use HashiCorp Vault, AWS KMS, or Azure Key Vault
+- ✅ **Production**: Would require HashiCorp Vault, AWS KMS, or Azure Key Vault (not implemented here)
 
 ### 10. **Flyway for Schema Migrations** 🛠️
 
@@ -307,7 +306,6 @@ V6__create_outbox_events_table.sql  ← Transactional Outbox
 ## 🚀 Quick Start
 
 ### Prerequisites
-
 - **Java 21** or higher
 - **Maven 3.8+**
 - **PostgreSQL 14+**
@@ -315,31 +313,25 @@ V6__create_outbox_events_table.sql  ← Transactional Outbox
 - **Keycloak 23+** (for authentication)
 
 ### 1. Start Infrastructure (Docker)
-
 ```bash
 docker-compose up -d
 ```
-
 This starts:
 - PostgreSQL (port 5432)
 - Kafka + Zookeeper (port 9092)
 - Keycloak (port 8180)
 
 ### 2. Configure Keycloak
-
 Follow the setup guide: [KEYCLOAK_SETUP.md](./KEYCLOAK_SETUP.md)
 
 ### 3. Build and Run
-
 ```bash
 ./mvnw clean install
 ./mvnw spring-boot:run
 ```
-
 The application starts on **http://localhost:8080**
 
 ### 4. Get an Access Token
-
 ```bash
 TOKEN=$(curl -s -X POST http://localhost:8180/realms/banking-realm/protocol/openid-connect/token \
   -d "client_id=banking-api" \
@@ -349,7 +341,6 @@ TOKEN=$(curl -s -X POST http://localhost:8180/realms/banking-realm/protocol/open
 ```
 
 ### 5. Create Your First Transaction
-
 ```bash
 # Create two accounts
 ACCOUNT_A=$(curl -s -H "Authorization: Bearer $TOKEN" \
@@ -391,25 +382,22 @@ curl -H "Authorization: Bearer $TOKEN" \
 ## 📚 API Documentation
 
 ### Interactive Documentation
-
 Open **Swagger UI**: http://localhost:8080/swagger-ui.html
-
 > **Note**: All endpoints (except `/actuator/health`) require authentication.
 
 ### Core Endpoints
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/v1/accounts` | Create a new account |
-| `GET` | `/api/v1/accounts` | List all accounts (paginated) |
-| `GET` | `/api/v1/accounts/{id}` | Get account details |
-| `POST` | `/api/v1/transactions` | Post a transaction (idempotent) |
-| `GET` | `/api/v1/transactions/{id}` | Get transaction details |
-| `POST` | `/api/v1/transactions/{id}/reverse` | Reverse a transaction |
-| `GET` | `/api/v1/balances/{accountId}` | Get account balance |
+| Method | Endpoint                            | Description                     |
+| ------ | ------------------------------------ | -------------------------------- |
+| `POST` | `/api/v1/accounts`                  | Create a new account            |
+| `GET`  | `/api/v1/accounts`                  | List all accounts (paginated)   |
+| `GET`  | `/api/v1/accounts/{id}`             | Get account details             |
+| `POST` | `/api/v1/transactions`              | Post a transaction (idempotent) |
+| `GET`  | `/api/v1/transactions/{id}`         | Get transaction details         |
+| `POST` | `/api/v1/transactions/{id}/reverse` | Reverse a transaction           |
+| `GET`  | `/api/v1/balances/{accountId}`      | Get account balance             |
 
 ### Example: Post Transaction
-
 ```bash
 curl -H "Authorization: Bearer $TOKEN" \
   -X POST http://localhost:8080/api/v1/transactions \
@@ -451,13 +439,11 @@ curl -H "Authorization: Bearer $TOKEN" \
 ## 🧪 Testing
 
 ### Test Strategy
-
 1. **Unit Tests**: Domain logic (double-entry validation, balance calculation)
 2. **Integration Tests**: Application layer + database (H2 in-memory)
 3. **Outbox Tests**: Event persistence and Kafka publishing
 
 ### Run Tests
-
 ```bash
 # All tests
 ./mvnw test
@@ -472,40 +458,36 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 ### Key Test Suites
 
-| Test | Coverage |
-|------|----------|
-| `LedgerIntegrationTest` | End-to-end transaction flow |
-| `OutboxIntegrationTest` | Transactional Outbox pattern |
+| Test                             | Coverage                        |
+| --------------------------------- | -------------------------------- |
+| `LedgerIntegrationTest`          | End-to-end transaction flow     |
+| `OutboxIntegrationTest`          | Transactional Outbox pattern    |
 | `BalanceSnapshotIntegrationTest` | Balance calculation + snapshots |
-| `LedgerTransactionTest` | Domain validation rules |
+| `LedgerTransactionTest`          | Domain validation rules         |
 
 ---
 
 ## 📊 Monitoring & Observability
 
 ### Health Check
-
 ```bash
 curl http://localhost:8080/actuator/health
 ```
 
 ### Outbox Monitoring
-
 The `OutboxProcessor` logs statistics every minute:
-
 ```
 Outbox status - Pending: 0, Failed: 0
 ```
 
 **Query failed events**:
 ```sql
-SELECT * FROM outbox_events 
-WHERE status = 'FAILED' 
+SELECT * FROM outbox_events
+WHERE status = 'FAILED'
 ORDER BY created_at DESC;
 ```
 
 ### Metrics (Prometheus)
-
 Exposed at: http://localhost:8080/actuator/prometheus
 
 Key metrics:
@@ -516,7 +498,6 @@ Key metrics:
 ---
 
 ## 📁 Project Structure
-
 ```
 src/
 ├── main/
@@ -551,26 +532,23 @@ src/
 
 ### Account Types
 
-| Type | Description | Normal Balance | Example |
-|------|-------------|----------------|---------|
-| **ASSET** | Customer accounts, cash | DEBIT | Checking account |
-| **LIABILITY** | Loans, deposits | CREDIT | Customer loan |
-| **EQUITY** | Capital, retained earnings | CREDIT | Shareholder equity |
-| **REVENUE** | Fee income, interest | CREDIT | Service fees |
-| **EXPENSE** | Operating costs | DEBIT | Salaries |
+| Type          | Description                | Normal Balance | Example            |
+| ------------- | --------------------------- | --------------- | -------------------- |
+| **ASSET**     | Customer accounts, cash    | DEBIT          | Checking account   |
+| **LIABILITY** | Loans, deposits            | CREDIT         | Customer loan       |
+| **EQUITY**    | Capital, retained earnings | CREDIT         | Shareholder equity |
+| **REVENUE**   | Fee income, interest       | CREDIT         | Service fees        |
+| **EXPENSE**   | Operating costs            | DEBIT          | Salaries             |
 
 ### Transaction Lifecycle
-
 ```
 CREATE → PENDING → POSTED → REVERSED
     ↓                ↓
   FAILED         (affects balance)
 ```
-
 Only **POSTED** transactions impact account balances.
 
 ### Event Types
-
 - `DEPOSIT` - Money in
 - `WITHDRAWAL` - Money out
 - `TRANSFER` - Between accounts
@@ -594,6 +572,8 @@ Only **POSTED** transactions impact account balances.
 ---
 
 ## 🚧 Production Checklist
+
+This is a learning project, not a deployed system — this checklist is here to be honest about exactly what's implemented and what isn't. Happy to talk through any of these trade-offs in an interview.
 
 ### Security
 - [x] ~~Replace in-memory users with OAuth2~~ ✅ **Keycloak integration complete**
@@ -622,7 +602,7 @@ Only **POSTED** transactions impact account balances.
 - [ ] Configure backup and disaster recovery
 - [ ] Implement circuit breakers (Resilience4j)
 - [ ] Set up blue-green deployments
-- [ ] Performance testing (JMeter, Gatling)
+- [ ] Performance testing (JMeter, Gatling) — **not run yet; no load numbers exist for this project**
 - [ ] Chaos engineering (simulate outbox failures, DB crashes)
 
 ### Compliance
@@ -665,7 +645,7 @@ For issues and questions:
 
 ---
 
-**Built with ❤️ using:**
+**Built with:**
 - Spring Boot 4.0
 - Clean Architecture
 - Domain-Driven Design
