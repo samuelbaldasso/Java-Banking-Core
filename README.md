@@ -45,8 +45,6 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 ## Known limitations
 
 - **Reused `externalId` with different accounts:** two such requests at the same time do not compete for the same lock, so one ends in HTTP 500. It should be 409.
-- **Snapshots do not reduce the query yet:** the balance query loads entries of every account since the snapshot and filters them in Java. It should filter by account in SQL.
-- **Snapshot boundary:** entries less than 1 ms after a snapshot, or committed after it with an earlier timestamp, are left out of the balance.
 - **Encryption is not in use:** a Jasypt converter (`PBEWITHHMACSHA512ANDAES_256`) is configured, but no entity field uses it.
 - **Domain layer depends on Spring:** its services use the `@Service` annotation.
 - **Kafka is not in `docker-compose.yml`:** without a broker, outbox events are marked `FAILED` after 5 attempts.

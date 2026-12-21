@@ -155,17 +155,17 @@ public class BalanceApplicationService {
                 List<LedgerEntryJpaEntity> entryEntities;
 
                 if (asOfTime != null) {
-                        entryEntities = entryRepository.findPostedEntriesBetween(
-                                        snapshot.getSnapshotTime().plusMillis(1), // Exclusive of snapshot time
+                        entryEntities = entryRepository.findPostedEntriesByAccountAfterAsOf(
+                                        account.getAccountId(),
+                                        snapshot.getSnapshotTime(),
                                         asOfTime);
                 } else {
                         // For current balance, we need entries after snapshot
-                        entryEntities = findEntriesAfterSnapshot(account.getAccountId(), snapshot.getSnapshotTime());
+                        entryEntities = entryRepository.findPostedEntriesByAccountAfter(account.getAccountId(),
+                                        snapshot.getSnapshotTime());
                 }
 
-                // Filter to only this account's entries
                 List<LedgerEntry> entries = entryEntities.stream()
-                                .filter(e -> e.getAccountId().equals(account.getAccountId()))
                                 .map(entryMapper::toDomain)
                                 .collect(Collectors.toList());
 
@@ -198,19 +198,6 @@ public class BalanceApplicationService {
                                 .collect(Collectors.toList());
 
                 return balanceCalculator.calculateBalanceAsOf(account, entries, asOfTime);
-        }
-
-        /**
-         * Helper method to find entries after snapshot time.
-         * Uses the findPostedEntriesBetween query with a far future end time.
-         */
-        private List<LedgerEntryJpaEntity> findEntriesAfterSnapshot(UUID accountId, Instant snapshotTime) {
-                // Use a far future time as the end boundary
-                Instant farFuture = Instant.now().plusSeconds(315360000); // ~10 years
-
-                return entryRepository.findPostedEntriesBetween(
-                                snapshotTime.plusMillis(1), // Exclusive of snapshot time
-                                farFuture);
         }
 
         /**

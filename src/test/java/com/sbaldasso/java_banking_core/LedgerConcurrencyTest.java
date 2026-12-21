@@ -5,16 +5,20 @@ import com.sbaldasso.java_banking_core.application.command.PostTransactionComman
 import com.sbaldasso.java_banking_core.application.service.AccountApplicationService;
 import com.sbaldasso.java_banking_core.application.service.BalanceApplicationService;
 import com.sbaldasso.java_banking_core.application.service.LedgerApplicationService;
+import com.sbaldasso.java_banking_core.application.service.SnapshotApplicationService;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
 import com.sbaldasso.java_banking_core.domain.valueobject.TransactionStatus;
+import com.sbaldasso.java_banking_core.infrastructure.persistence.repository.LedgerTransactionJpaRepository;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -25,6 +29,8 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -44,6 +50,18 @@ class LedgerConcurrencyTest {
 
     @Autowired
     private BalanceApplicationService balances;
+
+    @Autowired
+    private SnapshotApplicationService snapshots;
+
+    @Autowired
+    private LedgerTransactionJpaRepository transactions;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @RepeatedTest(10)
     void shouldReverseOnlyOnceWhenTwoRequestsArriveTogether() throws Exception {
@@ -99,6 +117,35 @@ class LedgerConcurrencyTest {
         assertEquals(TransactionStatus.POSTED, ledger.getTransaction(deposit).getStatus());
         assertEquals(new BigDecimal("0.00"), balances.getBalance(customer).getBalance());
         assertEquals(new BigDecimal("30.00"), balances.getBalance(funding).getBalance());
+    }
+
+    @Test
+    void shouldIncludeTransactionThatCommitsWhileSnapshotIsTaken() throws Exception {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> snapshot = transactionTemplate.execute(status -> {
+                ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+                transactions.flush();
+                Future<?> pending = pool.submit(() -> snapshots.createCurrentSnapshotForAccount(customer));
+                awaitBlockedOrDone(pending);
+                return pending;
+            });
+            snapshot.get();
+        }
+
+        assertEquals(new BigDecimal("10.00"), balances.getBalance(customer).getBalance());
+    }
+
+    /** Waits until the task finishes or PostgreSQL reports a session waiting for a lock. */
+    private void awaitBlockedOrDone(Future<?> task) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!task.isDone()
+                && jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE NOT granted", Long.class) == 0) {
+            assertTrue(System.nanoTime() < deadline, "Task neither finished nor blocked");
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
     }
 
     private UUID account(AccountType type) {

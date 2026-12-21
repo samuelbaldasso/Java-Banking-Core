@@ -149,16 +149,19 @@ public class LedgerApplicationService {
                         return toDto(existingReversal);
                 }
 
+                // Lock before creating the entries: their event time must be set while the
+                // accounts are locked, or a concurrent snapshot could miss them
+                Map<UUID, Account> accounts = lockAccounts(originalTransaction.getEntries().stream()
+                                .map(LedgerEntry::getAccountId)
+                                .toList());
+
                 // Create reversal transaction
                 LedgerTransaction reversalTransaction = transactionProcessor.createReversal(
                                 originalTransaction,
                                 reversalExternalId);
 
                 // The account that received the money may have spent it already
-                List<UUID> accountIds = reversalTransaction.getEntries().stream()
-                                .map(LedgerEntry::getAccountId)
-                                .toList();
-                validateFunds(lockAccounts(accountIds), reversalTransaction.getEntries());
+                validateFunds(accounts, reversalTransaction.getEntries());
 
                 // Post the reversal
                 transactionProcessor.executeReversal(originalTransaction, reversalTransaction);

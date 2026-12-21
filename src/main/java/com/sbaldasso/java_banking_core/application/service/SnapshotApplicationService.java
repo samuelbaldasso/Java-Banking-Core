@@ -19,8 +19,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -41,6 +43,7 @@ public class SnapshotApplicationService {
     private final AccountMapper accountMapper;
     private final LedgerEntryMapper entryMapper;
     private final BalanceSnapshotMapper snapshotMapper;
+    private final TransactionOperations transactionOperations;
 
     public SnapshotApplicationService(
             AccountJpaRepository accountRepository,
@@ -49,7 +52,8 @@ public class SnapshotApplicationService {
             BalanceCalculator balanceCalculator,
             AccountMapper accountMapper,
             LedgerEntryMapper entryMapper,
-            BalanceSnapshotMapper snapshotMapper) {
+            BalanceSnapshotMapper snapshotMapper,
+            TransactionOperations transactionOperations) {
         this.accountRepository = accountRepository;
         this.entryRepository = entryRepository;
         this.snapshotRepository = snapshotRepository;
@@ -57,18 +61,24 @@ public class SnapshotApplicationService {
         this.accountMapper = accountMapper;
         this.entryMapper = entryMapper;
         this.snapshotMapper = snapshotMapper;
+        this.transactionOperations = transactionOperations;
     }
 
     /**
      * Creates a balance snapshot for a specific account at a given time.
      * 
      * @param accountId    The account to snapshot
-     * @param snapshotTime The point in time for the snapshot
+     * @param requestedTime The point in time for the snapshot, not in the future;
+     *                     stored with microsecond precision
      * @return The created snapshot
      * @throws InvalidAccountException if account doesn't exist
      */
     @Transactional
-    public BalanceSnapshot createSnapshotForAccount(UUID accountId, Instant snapshotTime) {
+    public BalanceSnapshot createSnapshotForAccount(UUID accountId, Instant requestedTime) {
+        // PostgreSQL stores microseconds. Truncate here so the calculation below and
+        // later queries use the same cutoff
+        Instant snapshotTime = requestedTime.truncatedTo(ChronoUnit.MICROS);
+
         // Check if snapshot already exists
         if (snapshotRepository.existsByAccountIdAndSnapshotTime(accountId, snapshotTime)) {
             logger.info("Snapshot already exists for account {} at {}, skipping", accountId, snapshotTime);
@@ -77,8 +87,9 @@ public class SnapshotApplicationService {
                             .orElseThrow());
         }
 
-        // Load account
-        AccountJpaEntity accountEntity = accountRepository.findById(accountId)
+        // Lock the account. Postings set their event time while holding this lock, so
+        // every entry up to snapshotTime is already committed when we read them
+        AccountJpaEntity accountEntity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(accountEntity);
@@ -116,12 +127,13 @@ public class SnapshotApplicationService {
 
     /**
      * Creates snapshots for all active accounts at a given time.
-     * Typically called by scheduled job.
+     * Typically called by scheduled job. Each account has its own transaction, so
+     * its lock is released before the next account and one failure does not undo the
+     * others.
      * 
      * @param snapshotTime The point in time for the snapshots
      * @return Number of snapshots created
      */
-    @Transactional
     public int createSnapshotsForAllAccounts(Instant snapshotTime) {
         logger.info("Starting snapshot creation for all accounts at {}", snapshotTime);
 
@@ -132,7 +144,8 @@ public class SnapshotApplicationService {
             try {
                 // Only create snapshots for active accounts
                 if (accountEntity.getStatus().canAcceptTransactions()) {
-                    createSnapshotForAccount(accountEntity.getAccountId(), snapshotTime);
+                    transactionOperations.executeWithoutResult(
+                            status -> createSnapshotForAccount(accountEntity.getAccountId(), snapshotTime));
                     snapshotsCreated++;
                 }
             } catch (Exception e) {
@@ -159,7 +172,6 @@ public class SnapshotApplicationService {
     /**
      * Creates snapshots for all accounts at the current time (convenience method).
      */
-    @Transactional
     public int createCurrentSnapshotsForAllAccounts() {
         return createSnapshotsForAllAccounts(Instant.now());
     }

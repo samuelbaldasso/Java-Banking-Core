@@ -61,20 +61,43 @@ public interface LedgerEntryJpaRepository extends JpaRepository<LedgerEntryJpaEn
         List<LedgerEntryJpaEntity> findByTransactionId(@Param("transactionId") UUID transactionId);
 
         /**
-         * Finds all POSTED entries within a time range.
-         * Used for ledger reports.
+         * Finds POSTED entries for an account after a specific time (exclusive).
+         * Used to bring a snapshot balance up to date.
          * 
-         * @param startTime Start of time range
-         * @param endTime   End of time range
+         * @param accountId The account ID
+         * @param after     Only entries strictly after this time
          * @return List of posted entries
          */
         @Query("""
                         SELECT e FROM LedgerEntryJpaEntity e
-                        WHERE e.transaction.status IN ('POSTED', 'REVERSED')
-                        AND e.eventTime BETWEEN :startTime AND :endTime
+                        WHERE e.accountId = :accountId
+                        AND e.transaction.status IN ('POSTED', 'REVERSED')
+                        AND e.eventTime > :after
                         ORDER BY e.eventTime ASC
                         """)
-        List<LedgerEntryJpaEntity> findPostedEntriesBetween(
-                        @Param("startTime") Instant startTime,
-                        @Param("endTime") Instant endTime);
+        List<LedgerEntryJpaEntity> findPostedEntriesByAccountAfter(
+                        @Param("accountId") UUID accountId,
+                        @Param("after") Instant after);
+
+        /**
+         * Finds POSTED entries for an account after one time (exclusive) and up to
+         * another (inclusive).
+         * 
+         * @param accountId The account ID
+         * @param after     Only entries strictly after this time
+         * @param asOfTime  The cutoff time
+         * @return List of posted entries
+         */
+        @Query("""
+                        SELECT e FROM LedgerEntryJpaEntity e
+                        WHERE e.accountId = :accountId
+                        AND e.transaction.status IN ('POSTED', 'REVERSED')
+                        AND e.eventTime > :after
+                        AND e.eventTime <= :asOfTime
+                        ORDER BY e.eventTime ASC
+                        """)
+        List<LedgerEntryJpaEntity> findPostedEntriesByAccountAfterAsOf(
+                        @Param("accountId") UUID accountId,
+                        @Param("after") Instant after,
+                        @Param("asOfTime") Instant asOfTime);
 }
