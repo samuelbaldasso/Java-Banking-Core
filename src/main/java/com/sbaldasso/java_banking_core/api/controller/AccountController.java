@@ -32,7 +32,8 @@ public class AccountController {
     public ResponseEntity<AccountDto> createAccount(@RequestBody CreateAccountRequest request) {
         AccountDto account = accountService.createAccount(
                 request.getAccountType(),
-                request.getCurrency());
+                request.getCurrency(),
+                request.getAccountNumber());
         return ResponseEntity.status(HttpStatus.CREATED).body(account);
     }
 
@@ -95,6 +96,7 @@ public class AccountController {
     public static class CreateAccountRequest {
         private AccountType accountType;
         private String currency;
+        private String accountNumber;
 
         public AccountType getAccountType() {
             return accountType;
@@ -110,6 +112,14 @@ public class AccountController {
 
         public void setCurrency(String currency) {
             this.currency = currency;
+        }
+
+        public String getAccountNumber() {
+            return accountNumber;
+        }
+
+        public void setAccountNumber(String accountNumber) {
+            this.accountNumber = accountNumber;
         }
     }
 }

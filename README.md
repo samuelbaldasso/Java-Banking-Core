@@ -34,6 +34,8 @@ To run the tests, which start their own PostgreSQL in Docker: `./mvnw test`.
 
 **Save events with the data (transactional outbox).** Each transaction writes its event to an `outbox_events` table in the same database transaction, and a scheduled job publishes it to Kafka. A crash between the commit and the publish does not lose the event, but consumers may receive it twice. Details in [OUTBOX_PATTERN.md](./OUTBOX_PATTERN.md).
 
+**Encrypt account numbers in the application.** An account can have an `accountNumber`. It is encrypted with Jasypt (`PBEWITHHMACSHA512ANDAES_256`) before it reaches the database, and the API only returns the last two characters. Each value has a random salt, so the database cannot search by account number.
+
 ## A bug I found and fixed
 
 Two requests to reverse the same transaction, sent at the same moment, both succeeded, and the money was returned twice.
@@ -46,5 +48,5 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 
 ## Known limitations
 
-- **Encryption is not in use:** a Jasypt converter (`PBEWITHHMACSHA512ANDAES_256`) is configured, but no entity field uses it.
+- **Encryption key has a public default:** account numbers are encrypted with `ENCRYPTION_KEY`, but if it is not set the app falls back to the value in `application.yaml` instead of refusing to start. There is no key rotation.
 - **Kafka is not in `docker-compose.yml`:** without a broker, outbox events are marked `FAILED` after 5 attempts.

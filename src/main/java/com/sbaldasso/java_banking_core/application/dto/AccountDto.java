@@ -15,17 +15,19 @@ public class AccountDto {
     private String currency;
     private AccountStatus status;
     private Instant createdAt;
+    private String maskedAccountNumber;
 
     public AccountDto() {
     }
 
     public AccountDto(UUID accountId, AccountType accountType, String currency,
-            AccountStatus status, Instant createdAt) {
+            AccountStatus status, Instant createdAt, String maskedAccountNumber) {
         this.accountId = accountId;
         this.accountType = accountType;
         this.currency = currency;
         this.status = status;
         this.createdAt = createdAt;
+        this.maskedAccountNumber = maskedAccountNumber;
     }
 
     // Getters and setters
@@ -67,5 +69,13 @@ public class AccountDto {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getMaskedAccountNumber() {
+        return maskedAccountNumber;
+    }
+
+    public void setMaskedAccountNumber(String maskedAccountNumber) {
+        this.maskedAccountNumber = maskedAccountNumber;
     }
 }

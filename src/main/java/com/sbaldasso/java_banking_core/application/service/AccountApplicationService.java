@@ -35,7 +35,15 @@ public class AccountApplicationService {
      * Creates a new account.
      */
     public AccountDto createAccount(AccountType accountType, String currency) {
-        Account account = Account.create(accountType, currency);
+        return createAccount(accountType, currency, null);
+    }
+
+    /**
+     * Creates a new account with an optional account number, which is encrypted in
+     * the database.
+     */
+    public AccountDto createAccount(AccountType accountType, String currency, String accountNumber) {
+        Account account = Account.create(accountType, currency, accountNumber);
 
         AccountJpaEntity entity = accountMapper.toEntity(account);
         accountRepository.save(entity);
@@ -125,6 +133,7 @@ public class AccountApplicationService {
                 account.getAccountType(),
                 account.getCurrencyCode(),
                 account.getStatus(),
-                account.getCreatedAt());
+                account.getCreatedAt(),
+                account.getMaskedAccountNumber().orElse(null));
     }
 }
