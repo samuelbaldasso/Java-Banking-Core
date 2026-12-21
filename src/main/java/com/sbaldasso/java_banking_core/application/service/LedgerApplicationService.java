@@ -112,8 +112,9 @@ public class LedgerApplicationService {
          * Creates a mirror transaction with opposite entry types.
          */
         public TransactionDto reverseTransaction(UUID transactionId, UUID reversalExternalId) {
-                // Load original transaction
-                LedgerTransactionJpaEntity originalEntity = transactionRepository.findByIdWithEntries(transactionId)
+                // Lock the original transaction: a concurrent reversal waits here and then
+                // sees the REVERSED status
+                LedgerTransactionJpaEntity originalEntity = transactionRepository.findByIdForUpdate(transactionId)
                                 .orElseThrow(() -> new InvalidTransactionException(
                                                 "Transaction not found: " + transactionId));
 

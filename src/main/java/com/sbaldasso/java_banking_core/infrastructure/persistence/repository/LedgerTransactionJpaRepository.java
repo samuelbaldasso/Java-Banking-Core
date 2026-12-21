@@ -1,7 +1,9 @@
 package com.sbaldasso.java_banking_core.infrastructure.persistence.repository;
 
 import com.sbaldasso.java_banking_core.infrastructure.persistence.entity.LedgerTransactionJpaEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -41,4 +43,15 @@ public interface LedgerTransactionJpaRepository extends JpaRepository<LedgerTran
      */
     @Query("SELECT t FROM LedgerTransactionJpaEntity t LEFT JOIN FETCH t.entries WHERE t.transactionId = :transactionId")
     Optional<LedgerTransactionJpaEntity> findByIdWithEntries(@Param("transactionId") UUID transactionId);
+
+    /**
+     * Finds a transaction and locks its row until the current database
+     * transaction ends, so concurrent reversals run one at a time.
+     * 
+     * @param transactionId The transaction ID
+     * @return Optional containing the locked transaction
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM LedgerTransactionJpaEntity t WHERE t.transactionId = :transactionId")
+    Optional<LedgerTransactionJpaEntity> findByIdForUpdate(@Param("transactionId") UUID transactionId);
 }

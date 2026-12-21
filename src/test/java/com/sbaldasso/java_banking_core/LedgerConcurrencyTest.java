@@ -1,0 +1,89 @@
+package com.sbaldasso.java_banking_core;
+
+import com.sbaldasso.java_banking_core.application.command.EntryCommand;
+import com.sbaldasso.java_banking_core.application.command.PostTransactionCommand;
+import com.sbaldasso.java_banking_core.application.service.AccountApplicationService;
+import com.sbaldasso.java_banking_core.application.service.BalanceApplicationService;
+import com.sbaldasso.java_banking_core.application.service.LedgerApplicationService;
+import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
+import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
+import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
+import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
+import org.junit.jupiter.api.RepeatedTest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Not @Transactional on purpose: each request must commit in its own
+ * transaction, otherwise there is no race to observe.
+ */
+@SpringBootTest(properties = "ledger.outbox.processor.enabled=false")
+@Import(PostgresTestConfig.class)
+class LedgerConcurrencyTest {
+
+    @Autowired
+    private AccountApplicationService accounts;
+
+    @Autowired
+    private LedgerApplicationService ledger;
+
+    @Autowired
+    private BalanceApplicationService balances;
+
+    @RepeatedTest(10)
+    void shouldReverseOnlyOnceWhenTwoRequestsArriveTogether() throws Exception {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        UUID tx = ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10")).getTransactionId();
+
+        List<Object> results = runTogether(
+                () -> ledger.reverseTransaction(tx, UUID.randomUUID()),
+                () -> ledger.reverseTransaction(tx, UUID.randomUUID()));
+
+        assertEquals(1, results.stream().filter(InvalidTransactionException.class::isInstance).count(),
+                results.toString());
+        assertEquals(new BigDecimal("0.00"), balances.getBalance(customer).getBalance());
+    }
+
+    private UUID account(AccountType type) {
+        return accounts.createAccount(type, "BRL").getAccountId();
+    }
+
+    private PostTransactionCommand transfer(UUID externalId, UUID debit, UUID credit, String amount) {
+        return new PostTransactionCommand(externalId, EventType.TRANSFER, List.of(
+                new EntryCommand(debit, new BigDecimal(amount), "BRL", EntryType.DEBIT),
+                new EntryCommand(credit, new BigDecimal(amount), "BRL", EntryType.CREDIT)));
+    }
+
+    /** Releases both tasks at the same instant and returns each result, or the exception it threw. */
+    private List<Object> runTogether(Callable<?> first, Callable<?> second) throws Exception {
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            List<Future<Object>> futures = new ArrayList<>();
+            for (Callable<?> task : List.of(first, second)) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        return task.call();
+                    } catch (Exception e) {
+                        return e;
+                    }
+                }));
+            }
+            return List.of(futures.get(0).get(), futures.get(1).get());
+        }
+    }
+}
