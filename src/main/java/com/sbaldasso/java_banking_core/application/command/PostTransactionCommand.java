@@ -1,5 +1,8 @@
 package com.sbaldasso.java_banking_core.application.command;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
 
 import java.util.List;
@@ -10,9 +13,12 @@ import java.util.UUID;
  * Includes externalId for idempotency.
  */
 public class PostTransactionCommand {
+    @NotNull
     private UUID externalId;
+    @NotNull
     private EventType eventType;
-    private List<EntryCommand> entries;
+    @NotEmpty
+    private List<@NotNull @Valid EntryCommand> entries;
 
     public PostTransactionCommand() {
     }

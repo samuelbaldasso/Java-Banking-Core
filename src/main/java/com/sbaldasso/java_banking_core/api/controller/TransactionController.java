@@ -1,5 +1,7 @@
 package com.sbaldasso.java_banking_core.api.controller;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import com.sbaldasso.java_banking_core.application.command.PostTransactionCommand;
 import com.sbaldasso.java_banking_core.application.dto.TransactionDto;
 import com.sbaldasso.java_banking_core.application.service.LedgerApplicationService;
@@ -30,7 +32,7 @@ public class TransactionController {
      * different content returns 409
      */
     @PostMapping
-    public ResponseEntity<TransactionDto> postTransaction(@RequestBody PostTransactionCommand command) {
+    public ResponseEntity<TransactionDto> postTransaction(@Valid @RequestBody PostTransactionCommand command) {
         TransactionDto transaction = ledgerService.postTransaction(command);
 
         // Return 200 if transaction already existed (idempotency), 201 if newly created
@@ -59,7 +61,7 @@ public class TransactionController {
     @PostMapping("/{transactionId}/reverse")
     public ResponseEntity<TransactionDto> reverseTransaction(
             @PathVariable UUID transactionId,
-            @RequestBody ReverseTransactionRequest request) {
+            @Valid @RequestBody ReverseTransactionRequest request) {
 
         TransactionDto reversalTransaction = ledgerService.reverseTransaction(
                 transactionId,
@@ -72,6 +74,7 @@ public class TransactionController {
      * Request DTO for reversing a transaction.
      */
     public static class ReverseTransactionRequest {
+        @NotNull
         private UUID reversalExternalId;
 
         public UUID getReversalExternalId() {
