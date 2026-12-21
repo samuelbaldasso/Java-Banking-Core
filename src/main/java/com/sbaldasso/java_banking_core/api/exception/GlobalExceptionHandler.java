@@ -11,6 +11,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -18,6 +19,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Global exception handler for REST API.
@@ -141,16 +144,21 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Handles missing required fields, surfaced as NPEs from domain-level
-     * Objects.requireNonNull validation (400).
+     * Handles request bodies that fail Bean Validation (400), listing each invalid
+     * field.
      */
-    @ExceptionHandler(NullPointerException.class)
-    public ProblemDetail handleNullPointerException(NullPointerException ex) {
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ProblemDetail handleMethodArgumentNotValidException(MethodArgumentNotValidException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        ex.getBindingResult().getFieldErrors()
+                .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
                 HttpStatus.BAD_REQUEST,
-                ex.getMessage());
+                "Request has invalid fields");
         problemDetail.setTitle("Invalid Request");
         problemDetail.setType(URI.create("https://banking-ledger.com/errors/invalid-request"));
+        problemDetail.setProperty("errors", errors);
         problemDetail.setProperty("timestamp", Instant.now());
 
         return problemDetail;
