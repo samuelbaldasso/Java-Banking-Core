@@ -24,10 +24,15 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventJpaEntit
      * @param limit Maximum number of events to retrieve
      * @return List of pending events
      */
-    @Query("SELECT e FROM OutboxEventJpaEntity e " +
-            "WHERE e.status = 'PENDING' " +
-            "ORDER BY e.createdAt ASC " +
-            "LIMIT :limit")
+    /**
+     * Locks the returned rows until the caller's transaction ends. Rows locked by
+     * another instance are skipped, so two instances never publish the same event.
+     */
+    @Query(value = "SELECT * FROM outbox_events " +
+            "WHERE status = 'PENDING' " +
+            "ORDER BY created_at ASC " +
+            "LIMIT :limit " +
+            "FOR UPDATE SKIP LOCKED", nativeQuery = true)
     List<OutboxEventJpaEntity> findPendingEvents(@Param("limit") int limit);
 
     /**
