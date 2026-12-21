@@ -17,8 +17,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -33,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * Not @Transactional on purpose: each request must commit in its own
@@ -62,6 +67,9 @@ class LedgerConcurrencyTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private WebApplicationContext context;
 
     @RepeatedTest(10)
     void shouldReverseOnlyOnceWhenTwoRequestsArriveTogether() throws Exception {
@@ -136,6 +144,32 @@ class LedgerConcurrencyTest {
         }
 
         assertEquals(new BigDecimal("10.00"), balances.getBalance(customer).getBalance());
+    }
+
+    @Test
+    void shouldReturnConflictWhenExternalIdIsReusedWithOtherAccounts() throws Exception {
+        UUID externalId = UUID.randomUUID();
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        String otherRequest = """
+                {"externalId": "%s", "eventType": "DEPOSIT", "entries": [
+                  {"accountId": "%s", "amount": 10, "currency": "BRL", "entryType": "DEBIT"},
+                  {"accountId": "%s", "amount": 10, "currency": "BRL", "entryType": "CREDIT"}]}
+                """.formatted(externalId, account(AccountType.ASSET), account(AccountType.LIABILITY));
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).build();
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<Integer> response = transactionTemplate.execute(status -> {
+                ledger.postTransaction(transfer(externalId, customer, funding, "10"));
+                transactions.flush();
+                Future<Integer> pending = pool.submit(() -> mvc.perform(post("/api/v1/transactions")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(otherRequest)).andReturn().getResponse().getStatus());
+                awaitBlockedOrDone(pending);
+                return pending;
+            });
+            assertEquals(409, response.get());
+        }
     }
 
     /** Waits until the task finishes or PostgreSQL reports a session waiting for a lock. */

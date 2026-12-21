@@ -3,8 +3,10 @@ package com.sbaldasso.java_banking_core.api.exception;
 import com.sbaldasso.java_banking_core.domain.exception.DomainException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -24,6 +26,9 @@ import java.time.Instant;
 public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    // Unique index created in V2__create_ledger_transactions_table.sql
+    private static final String EXTERNAL_ID_CONSTRAINT = "idx_transactions_external_id";
 
     /**
      * Handles invalid account exceptions (404 or 400).
@@ -145,6 +150,27 @@ public class GlobalExceptionHandler {
                 ex.getMessage());
         problemDetail.setTitle("Invalid Request");
         problemDetail.setType(URI.create("https://banking-ledger.com/errors/invalid-request"));
+        problemDetail.setProperty("timestamp", Instant.now());
+
+        return problemDetail;
+    }
+
+    /**
+     * Handles two concurrent requests that use the same external ID for different
+     * accounts (409). Any other integrity violation is a server error (500).
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrityViolationException(DataIntegrityViolationException ex) {
+        if (!(ex.getCause() instanceof ConstraintViolationException violation)
+                || !EXTERNAL_ID_CONSTRAINT.equals(violation.getConstraintName())) {
+            return handleGenericException(ex);
+        }
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                "External ID is already used by another transaction");
+        problemDetail.setTitle("Duplicate External ID");
+        problemDetail.setType(URI.create("https://banking-ledger.com/errors/duplicate-external-id"));
         problemDetail.setProperty("timestamp", Instant.now());
 
         return problemDetail;
