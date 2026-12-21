@@ -87,7 +87,7 @@ keycloak:
   client-id: banking-api
 
 # Encryption Configuration
-# IMPORTANT: In production, use environment variables or vault services
+# Required: the app does not start without ENCRYPTION_KEY
 # Never commit encryption keys to version control
 encryption:
-  key: ${ENCRYPTION_KEY:CHANGE_THIS_IN_PRODUCTION_USE_ENV_VAR}
+  key: ${ENCRYPTION_KEY:}

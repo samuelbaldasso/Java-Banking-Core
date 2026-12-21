@@ -7,7 +7,9 @@ import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Account aggregate root.
@@ -19,35 +21,53 @@ import java.util.UUID;
  * - Only ACTIVE accounts can accept new transactions
  */
 public class Account {
+    private static final Pattern ACCOUNT_NUMBER = Pattern.compile("[A-Za-z0-9-]{5,34}");
+
     private final UUID accountId;
     private final AccountType accountType;
     private final Currency currency;
     private AccountStatus status;
     private final Instant createdAt;
+    private final String accountNumber; // Sensitive: keep it out of logs and toString
 
     // Package-private constructor for reconstitution from repository
     Account(UUID accountId, AccountType accountType, Currency currency,
-            AccountStatus status, Instant createdAt) {
+            AccountStatus status, Instant createdAt, String accountNumber) {
         this.accountId = accountId;
         this.accountType = accountType;
         this.currency = currency;
         this.status = status;
         this.createdAt = createdAt;
+        this.accountNumber = accountNumber;
     }
 
     /**
      * Creates a new account (factory method).
      */
     public static Account create(AccountType accountType, String currencyCode) {
+        return create(accountType, currencyCode, null);
+    }
+
+    /**
+     * Creates a new account with an optional bank account number.
+     * 
+     * @throws InvalidAccountException if the account number is malformed
+     */
+    public static Account create(AccountType accountType, String currencyCode, String accountNumber) {
         Objects.requireNonNull(accountType, "Account type cannot be null");
         Objects.requireNonNull(currencyCode, "Currency code cannot be null");
+        if (accountNumber != null && !ACCOUNT_NUMBER.matcher(accountNumber).matches()) {
+            throw new InvalidAccountException(
+                    "Account number must have 5 to 34 letters, digits or hyphens");
+        }
 
         return new Account(
                 UUID.randomUUID(),
                 accountType,
                 Currency.getInstance(currencyCode),
                 AccountStatus.ACTIVE,
-                Instant.now());
+                Instant.now(),
+                accountNumber);
     }
 
     /**
@@ -55,7 +75,7 @@ public class Account {
      * original identity instead of minting a new one.
      */
     public static Account reconstitute(UUID accountId, AccountType accountType, String currencyCode,
-            AccountStatus status, Instant createdAt) {
+            AccountStatus status, Instant createdAt, String accountNumber) {
         Objects.requireNonNull(accountId, "Account ID cannot be null");
         Objects.requireNonNull(accountType, "Account type cannot be null");
         Objects.requireNonNull(currencyCode, "Currency code cannot be null");
@@ -67,7 +87,8 @@ public class Account {
                 accountType,
                 Currency.getInstance(currencyCode),
                 status,
-                createdAt);
+                createdAt,
+                accountNumber);
     }
 
     /**
@@ -148,6 +169,17 @@ public class Account {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Optional<String> getAccountNumber() {
+        return Optional.ofNullable(accountNumber);
+    }
+
+    /**
+     * Returns the account number with everything but the last two characters hidden.
+     */
+    public Optional<String> getMaskedAccountNumber() {
+        return getAccountNumber().map(number -> "****" + number.substring(number.length() - 2));
     }
 
     public boolean isActive() {

@@ -4,7 +4,6 @@ import com.sbaldasso.java_banking_core.domain.model.Account;
 import com.sbaldasso.java_banking_core.domain.model.LedgerEntry;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.Money;
-import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
@@ -24,7 +23,6 @@ import java.util.List;
  * 
  * Only POSTED transactions impact balance.
  */
-@Service
 public class BalanceCalculator {
 
     /**
@@ -49,33 +47,36 @@ public class BalanceCalculator {
      * @return Balance as of the specified time
      */
     public Money calculateBalanceAsOf(Account account, List<LedgerEntry> entries, Instant asOfTime) {
-        Money balance = Money.zero(account.getCurrencyCode());
-        AccountType accountType = account.getAccountType();
+        List<LedgerEntry> entriesUntilCutoff = entries.stream()
+                .filter(entry -> asOfTime == null || !entry.getEventTime().isAfter(asOfTime))
+                .toList();
 
-        for (LedgerEntry entry : entries) {
-            // Skip entries after the cutoff time (if specified)
-            if (asOfTime != null && entry.getEventTime().isAfter(asOfTime)) {
-                continue;
-            }
-
-            // Apply entry to balance based on account type and entry type
-            balance = applyEntryToBalance(balance, entry, accountType);
-        }
-
-        return balance;
+        return applyEntries(Money.zero(account.getCurrencyCode()), entriesUntilCutoff, account.getAccountType());
     }
 
     /**
-     * Applies a single entry to the balance based on account type and entry type.
+     * Applies entries to an opening balance.
+     * Adds up all increases before subtracting the decreases, so the result does
+     * not depend on entry order: Money cannot be negative, not even halfway.
+     * 
+     * @param openingBalance Balance before the entries
+     * @param entries        Entries to apply, all from the same account
+     * @param accountType    Type of the account
+     * @return Balance after the entries
      */
-    private Money applyEntryToBalance(Money currentBalance, LedgerEntry entry, AccountType accountType) {
-        boolean isIncrease = shouldIncreaseBalance(accountType, entry.isDebit());
+    public Money applyEntries(Money openingBalance, List<LedgerEntry> entries, AccountType accountType) {
+        Money increases = openingBalance;
+        Money decreases = Money.zero(openingBalance.getCurrencyCode());
 
-        if (isIncrease) {
-            return currentBalance.add(entry.getAmount());
-        } else {
-            return currentBalance.subtract(entry.getAmount());
+        for (LedgerEntry entry : entries) {
+            if (shouldIncreaseBalance(accountType, entry.isDebit())) {
+                increases = increases.add(entry.getAmount());
+            } else {
+                decreases = decreases.add(entry.getAmount());
+            }
         }
+
+        return increases.subtract(decreases);
     }
 
     /**

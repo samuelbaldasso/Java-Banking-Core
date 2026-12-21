@@ -20,8 +20,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.transaction.support.TransactionOperations;
+
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -68,14 +71,15 @@ class SnapshotApplicationServiceTest {
                 balanceCalculator,
                 accountMapper,
                 entryMapper,
-                snapshotMapper);
+                snapshotMapper,
+                TransactionOperations.withoutTransaction());
     }
 
     @Test
     void shouldCreateSnapshotForAccount() {
         // Given
         UUID accountId = UUID.randomUUID();
-        Instant snapshotTime = Instant.now().minusSeconds(3600);
+        Instant snapshotTime = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
 
         AccountJpaEntity accountEntity = createAccountEntity(accountId, AccountType.ASSET, "BRL");
 
@@ -84,7 +88,7 @@ class SnapshotApplicationServiceTest {
 
         when(snapshotRepository.existsByAccountIdAndSnapshotTime(accountId, snapshotTime))
                 .thenReturn(false);
-        when(accountRepository.findById(accountId)).thenReturn(Optional.of(accountEntity));
+        when(accountRepository.findByIdWithLock(accountId)).thenReturn(Optional.of(accountEntity));
         when(accountMapper.toDomain(accountEntity)).thenReturn(account);
         when(entryRepository.findPostedEntriesByAccountAsOf(accountId, snapshotTime))
                 .thenReturn(List.of());
@@ -105,7 +109,7 @@ class SnapshotApplicationServiceTest {
     void shouldSkipCreatingDuplicateSnapshot() {
         // Given
         UUID accountId = UUID.randomUUID();
-        Instant snapshotTime = Instant.now().minusSeconds(3600);
+        Instant snapshotTime = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
 
         BalanceSnapshotJpaEntity existingEntity = createSnapshotEntity();
         BalanceSnapshot existingSnapshot = BalanceSnapshot.create(
@@ -129,11 +133,11 @@ class SnapshotApplicationServiceTest {
     void shouldThrowExceptionForNonExistentAccount() {
         // Given
         UUID accountId = UUID.randomUUID();
-        Instant snapshotTime = Instant.now().minusSeconds(3600);
+        Instant snapshotTime = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
 
         when(snapshotRepository.existsByAccountIdAndSnapshotTime(accountId, snapshotTime))
                 .thenReturn(false);
-        when(accountRepository.findById(accountId)).thenReturn(Optional.empty());
+        when(accountRepository.findByIdWithLock(accountId)).thenReturn(Optional.empty());
 
         // When/Then
         assertThrows(InvalidAccountException.class, () -> {
@@ -144,7 +148,7 @@ class SnapshotApplicationServiceTest {
     @Test
     void shouldCreateSnapshotsForAllAccounts() {
         // Given
-        Instant snapshotTime = Instant.now().minusSeconds(3600);
+        Instant snapshotTime = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
 
         UUID account1Id = UUID.randomUUID();
         UUID account2Id = UUID.randomUUID();
@@ -154,7 +158,7 @@ class SnapshotApplicationServiceTest {
 
         when(accountRepository.findAll()).thenReturn(List.of(account1, account2));
         when(snapshotRepository.existsByAccountIdAndSnapshotTime(any(), any())).thenReturn(false);
-        when(accountRepository.findById(any())).thenAnswer(invocation -> {
+        when(accountRepository.findByIdWithLock(any())).thenAnswer(invocation -> {
             UUID id = invocation.getArgument(0);
             if (id.equals(account1.getAccountId())) {
                 return Optional.of(account1);
@@ -183,7 +187,7 @@ class SnapshotApplicationServiceTest {
     @Test
     void shouldContinueWithOtherAccountsIfOneFails() {
         // Given
-        Instant snapshotTime = Instant.now().minusSeconds(3600);
+        Instant snapshotTime = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
 
         UUID account1Id = UUID.randomUUID();
         UUID account2Id = UUID.randomUUID();
@@ -195,11 +199,11 @@ class SnapshotApplicationServiceTest {
         when(snapshotRepository.existsByAccountIdAndSnapshotTime(any(), any())).thenReturn(false);
 
         // First account throws exception
-        when(accountRepository.findById(account1.getAccountId()))
+        when(accountRepository.findByIdWithLock(account1.getAccountId()))
                 .thenThrow(new RuntimeException("Database error"));
 
         // Second account succeeds
-        when(accountRepository.findById(account2.getAccountId())).thenReturn(Optional.of(account2));
+        when(accountRepository.findByIdWithLock(account2.getAccountId())).thenReturn(Optional.of(account2));
         when(accountMapper.toDomain(account2)).thenReturn(Account.create(AccountType.LIABILITY, "BRL"));
         when(entryRepository.findPostedEntriesByAccountAsOf(any(), any())).thenReturn(List.of());
         when(balanceCalculator.calculateBalanceAsOf(any(), any(), any()))

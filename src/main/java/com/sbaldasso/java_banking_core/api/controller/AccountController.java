@@ -1,5 +1,8 @@
 package com.sbaldasso.java_banking_core.api.controller;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import com.sbaldasso.java_banking_core.application.dto.AccountDto;
 import com.sbaldasso.java_banking_core.application.service.AccountApplicationService;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
@@ -29,10 +32,11 @@ public class AccountController {
      * POST /api/v1/accounts
      */
     @PostMapping
-    public ResponseEntity<AccountDto> createAccount(@RequestBody CreateAccountRequest request) {
+    public ResponseEntity<AccountDto> createAccount(@Valid @RequestBody CreateAccountRequest request) {
         AccountDto account = accountService.createAccount(
                 request.getAccountType(),
-                request.getCurrency());
+                request.getCurrency(),
+                request.getAccountNumber());
         return ResponseEntity.status(HttpStatus.CREATED).body(account);
     }
 
@@ -93,8 +97,11 @@ public class AccountController {
      * Request DTO for creating an account.
      */
     public static class CreateAccountRequest {
+        @NotNull
         private AccountType accountType;
+        @NotBlank
         private String currency;
+        private String accountNumber;
 
         public AccountType getAccountType() {
             return accountType;
@@ -110,6 +117,14 @@ public class AccountController {
 
         public void setCurrency(String currency) {
             this.currency = currency;
+        }
+
+        public String getAccountNumber() {
+            return accountNumber;
+        }
+
+        public void setAccountNumber(String accountNumber) {
+            this.accountNumber = accountNumber;
         }
     }
 }

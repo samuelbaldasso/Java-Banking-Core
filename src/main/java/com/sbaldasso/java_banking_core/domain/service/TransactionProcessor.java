@@ -2,7 +2,6 @@ package com.sbaldasso.java_banking_core.domain.service;
 
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
 import com.sbaldasso.java_banking_core.domain.model.LedgerTransaction;
-import org.springframework.stereotype.Service;
 
 import java.util.UUID;
 
@@ -10,7 +9,6 @@ import java.util.UUID;
  * Domain service for processing transaction state transitions.
  * Encapsulates transaction lifecycle business logic.
  */
-@Service
 public class TransactionProcessor {
 
     private final DoubleEntryValidator validator;

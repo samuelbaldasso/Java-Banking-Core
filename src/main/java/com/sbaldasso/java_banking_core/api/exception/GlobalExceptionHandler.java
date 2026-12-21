@@ -1,13 +1,17 @@
 package com.sbaldasso.java_banking_core.api.exception;
 
 import com.sbaldasso.java_banking_core.domain.exception.DomainException;
+import com.sbaldasso.java_banking_core.domain.exception.DuplicateExternalIdException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -15,6 +19,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Global exception handler for REST API.
@@ -24,6 +30,9 @@ import java.time.Instant;
 public class GlobalExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    // Unique index created in V2__create_ledger_transactions_table.sql
+    private static final String EXTERNAL_ID_CONSTRAINT = "idx_transactions_external_id";
 
     /**
      * Handles invalid account exceptions (404 or 400).
@@ -135,16 +144,52 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Handles missing required fields, surfaced as NPEs from domain-level
-     * Objects.requireNonNull validation (400).
+     * Handles request bodies that fail Bean Validation (400), listing each invalid
+     * field.
      */
-    @ExceptionHandler(NullPointerException.class)
-    public ProblemDetail handleNullPointerException(NullPointerException ex) {
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ProblemDetail handleMethodArgumentNotValidException(MethodArgumentNotValidException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        ex.getBindingResult().getFieldErrors()
+                .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
+
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
                 HttpStatus.BAD_REQUEST,
-                ex.getMessage());
+                "Request has invalid fields");
         problemDetail.setTitle("Invalid Request");
         problemDetail.setType(URI.create("https://banking-ledger.com/errors/invalid-request"));
+        problemDetail.setProperty("errors", errors);
+        problemDetail.setProperty("timestamp", Instant.now());
+
+        return problemDetail;
+    }
+
+    /**
+     * Handles an external ID that already belongs to a different transaction (409).
+     */
+    @ExceptionHandler(DuplicateExternalIdException.class)
+    public ProblemDetail handleDuplicateExternalIdException(DuplicateExternalIdException ex) {
+        return duplicateExternalId(ex.getMessage());
+    }
+
+    /**
+     * Handles two concurrent requests that use the same external ID for different
+     * accounts (409). Any other integrity violation is a server error (500).
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handleDataIntegrityViolationException(DataIntegrityViolationException ex) {
+        if (!(ex.getCause() instanceof ConstraintViolationException violation)
+                || !EXTERNAL_ID_CONSTRAINT.equals(violation.getConstraintName())) {
+            return handleGenericException(ex);
+        }
+
+        return duplicateExternalId("External ID is already used by another transaction");
+    }
+
+    private ProblemDetail duplicateExternalId(String detail) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
+        problemDetail.setTitle("Duplicate External ID");
+        problemDetail.setType(URI.create("https://banking-ledger.com/errors/duplicate-external-id"));
         problemDetail.setProperty("timestamp", Instant.now());
 
         return problemDetail;

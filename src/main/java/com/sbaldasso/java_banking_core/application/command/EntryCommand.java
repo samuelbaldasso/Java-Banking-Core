@@ -1,5 +1,7 @@
 package com.sbaldasso.java_banking_core.application.command;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 
 import java.math.BigDecimal;
@@ -9,9 +11,13 @@ import java.util.UUID;
  * Command for creating a ledger entry within a transaction.
  */
 public class EntryCommand {
+    @NotNull
     private UUID accountId;
+    @NotNull
     private BigDecimal amount;
+    @NotBlank
     private String currency;
+    @NotNull
     private EntryType entryType;
 
     public EntryCommand() {

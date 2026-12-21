@@ -148,35 +148,25 @@ public class BalanceApplicationService {
          * This is the optimized path that loads only incremental entries.
          */
         private Money calculateBalanceFromSnapshot(Account account, BalanceSnapshot snapshot, Instant asOfTime) {
-                // Start with snapshot balance
-                Money balance = snapshot.getBalance();
-
                 // Load only entries after snapshot time (and before asOfTime if specified)
                 List<LedgerEntryJpaEntity> entryEntities;
 
                 if (asOfTime != null) {
-                        entryEntities = entryRepository.findPostedEntriesBetween(
-                                        snapshot.getSnapshotTime().plusMillis(1), // Exclusive of snapshot time
+                        entryEntities = entryRepository.findPostedEntriesByAccountAfterAsOf(
+                                        account.getAccountId(),
+                                        snapshot.getSnapshotTime(),
                                         asOfTime);
                 } else {
                         // For current balance, we need entries after snapshot
-                        entryEntities = findEntriesAfterSnapshot(account.getAccountId(), snapshot.getSnapshotTime());
+                        entryEntities = entryRepository.findPostedEntriesByAccountAfter(account.getAccountId(),
+                                        snapshot.getSnapshotTime());
                 }
 
-                // Filter to only this account's entries
                 List<LedgerEntry> entries = entryEntities.stream()
-                                .filter(e -> e.getAccountId().equals(account.getAccountId()))
                                 .map(entryMapper::toDomain)
                                 .collect(Collectors.toList());
 
-                // Apply incremental entries to snapshot balance
-                for (LedgerEntry entry : entries) {
-                        if (asOfTime == null || !entry.getEventTime().isAfter(asOfTime)) {
-                                balance = applyEntryToBalance(balance, entry, account.getAccountType());
-                        }
-                }
-
-                return balance;
+                return balanceCalculator.applyEntries(snapshot.getBalance(), entries, account.getAccountType());
         }
 
         /**
@@ -198,45 +188,5 @@ public class BalanceApplicationService {
                                 .collect(Collectors.toList());
 
                 return balanceCalculator.calculateBalanceAsOf(account, entries, asOfTime);
-        }
-
-        /**
-         * Helper method to find entries after snapshot time.
-         * Uses the findPostedEntriesBetween query with a far future end time.
-         */
-        private List<LedgerEntryJpaEntity> findEntriesAfterSnapshot(UUID accountId, Instant snapshotTime) {
-                // Use a far future time as the end boundary
-                Instant farFuture = Instant.now().plusSeconds(315360000); // ~10 years
-
-                return entryRepository.findPostedEntriesBetween(
-                                snapshotTime.plusMillis(1), // Exclusive of snapshot time
-                                farFuture);
-        }
-
-        /**
-         * Applies a single entry to the balance (copied from BalanceCalculator logic).
-         */
-        private Money applyEntryToBalance(Money currentBalance, LedgerEntry entry,
-                        com.sbaldasso.java_banking_core.domain.valueobject.AccountType accountType) {
-                boolean isIncrease = shouldIncreaseBalance(accountType, entry.isDebit());
-
-                if (isIncrease) {
-                        return currentBalance.add(entry.getAmount());
-                } else {
-                        return currentBalance.subtract(entry.getAmount());
-                }
-        }
-
-        /**
-         * Determines if an entry should increase the balance (copied from
-         * BalanceCalculator logic).
-         */
-        private boolean shouldIncreaseBalance(
-                        com.sbaldasso.java_banking_core.domain.valueobject.AccountType accountType,
-                        boolean isDebit) {
-                return switch (accountType) {
-                        case ASSET, EXPENSE -> isDebit;
-                        case LIABILITY, EQUITY, REVENUE -> !isDebit;
-                };
         }
 }

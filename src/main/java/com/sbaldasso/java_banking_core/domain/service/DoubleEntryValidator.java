@@ -3,7 +3,6 @@ package com.sbaldasso.java_banking_core.domain.service;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
 import com.sbaldasso.java_banking_core.domain.model.LedgerEntry;
 import com.sbaldasso.java_banking_core.domain.valueobject.Money;
-import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
 import java.util.List;
@@ -14,7 +13,6 @@ import java.util.Map;
  * 
  * Core Rule: Sum of Debits = Sum of Credits (for each currency)
  */
-@Service
 public class DoubleEntryValidator {
 
     /**

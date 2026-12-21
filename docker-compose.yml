@@ -11,13 +11,13 @@ services:
       # Keycloak configuration for container
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://keycloak:8080/realms/banking-realm
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/banking-realm/protocol/openid-connect/certs
-      # Encryption key (use strong key in production)
-      ENCRYPTION_KEY: "MySecureEncryptionKey123!@#"
-      # Desativa Kafka localmente se não quiser subir o cluster agora
-      SPRING_KAFKA_BOOTSTRAP_SERVERS: ""
+      # Required: comes from your shell or a .env file; the app does not start without it
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
       - db
       - keycloak
+      - kafka
     networks:
       - banking-net
 
@@ -31,6 +31,27 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - banking-net
+
+  # Single-node Kafka (KRaft, no ZooKeeper). Topics are created on first use
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # HOST serves apps on your machine (localhost:9092); INTERNAL serves containers (kafka:29092)
+      KAFKA_LISTENERS: HOST://:9092,INTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: HOST://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    ports:
+      - "9092:9092"
     networks:
       - banking-net
 

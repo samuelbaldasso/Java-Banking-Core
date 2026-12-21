@@ -23,7 +23,7 @@ public class AccountMapper {
                 account.getCurrencyCode(),
                 account.getStatus(),
                 account.getCreatedAt(),
-                null); // accountNumber can be set separately if needed
+                account.getAccountNumber().orElse(null));
     }
 
     /**
@@ -35,6 +35,7 @@ public class AccountMapper {
                 entity.getAccountType(),
                 entity.getCurrency(),
                 entity.getStatus(),
-                entity.getCreatedAt());
+                entity.getCreatedAt(),
+                entity.getAccountNumber());
     }
 }
