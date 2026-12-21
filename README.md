@@ -15,7 +15,7 @@ It exposes a REST API for accounts, transactions, reversals and balances, secure
 You need JDK 21+ and Docker. In a Bash shell:
 
 ```bash
-docker compose up -d db keycloak
+docker compose up -d db keycloak kafka
 export SPRING_DATASOURCE_PASSWORD=password
 ./mvnw spring-boot:run
 ```
@@ -49,4 +49,3 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 ## Known limitations
 
 - **Encryption key has a public default:** account numbers are encrypted with `ENCRYPTION_KEY`, but if it is not set the app falls back to the value in `application.yaml` instead of refusing to start. There is no key rotation.
-- **Kafka is not in `docker-compose.yml`:** without a broker, outbox events are marked `FAILED` after 5 attempts.
