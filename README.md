@@ -41,12 +41,3 @@ The rule "a reversed transaction cannot be reversed again" already existed in th
 The fix was to lock the row that both requests share: the original transaction. The second request now waits, reads `REVERSED`, and is refused by the existing rule. The same test passes 10 times out of 10.
 
 The same approach exposed two more bugs: concurrent duplicate requests got a database error instead of the existing transaction, and a transfer from an empty account was accepted. All three are covered by [`LedgerConcurrencyTest`](./src/test/java/com/sbaldasso/java_banking_core/LedgerConcurrencyTest.java).
-
-## Known limitations
-
-- **Reused `externalId` with different accounts:** two such requests at the same time do not compete for the same lock, so one ends in HTTP 500. It should be 409.
-- **Snapshots do not reduce the query yet:** the balance query loads entries of every account since the snapshot and filters them in Java. It should filter by account in SQL.
-- **Snapshot boundary:** entries less than 1 ms after a snapshot, or committed after it with an earlier timestamp, are left out of the balance.
-- **Encryption is not in use:** a Jasypt converter (`PBEWITHHMACSHA512ANDAES_256`) is configured, but no entity field uses it.
-- **Domain layer depends on Spring:** its services use the `@Service` annotation.
-- **Kafka is not in `docker-compose.yml`:** without a broker, outbox events are marked `FAILED` after 5 attempts.
