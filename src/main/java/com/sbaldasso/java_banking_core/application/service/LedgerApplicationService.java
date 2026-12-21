@@ -79,6 +79,15 @@ public class LedgerApplicationService {
                 // Load and lock all affected accounts
                 Map<UUID, Account> accounts = loadAndLockAccounts(command);
 
+                // Re-check after the lock: a duplicate request may have committed while we
+                // waited
+                existingEntity = transactionRepository.findByExternalId(command.getExternalId());
+                if (existingEntity.isPresent()) {
+                        logger.info("Transaction with externalId {} was posted by a concurrent request, returning it",
+                                        command.getExternalId());
+                        return toDto(transactionMapper.toDomain(existingEntity.get()));
+                }
+
                 // Validate all accounts can accept transactions and currency matches
                 validateAccounts(command, accounts);
 

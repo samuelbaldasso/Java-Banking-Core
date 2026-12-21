@@ -58,6 +58,20 @@ class LedgerConcurrencyTest {
         assertEquals(new BigDecimal("0.00"), balances.getBalance(customer).getBalance());
     }
 
+    @RepeatedTest(10)
+    void shouldReturnSameTransactionWhenRequestIsDuplicated() throws Exception {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        UUID externalId = UUID.randomUUID();
+
+        List<Object> results = runTogether(
+                () -> ledger.postTransaction(transfer(externalId, customer, funding, "10")).getTransactionId(),
+                () -> ledger.postTransaction(transfer(externalId, customer, funding, "10")).getTransactionId());
+
+        assertEquals(results.get(0), results.get(1));
+        assertEquals(new BigDecimal("10.00"), balances.getBalance(customer).getBalance());
+    }
+
     private UUID account(AccountType type) {
         return accounts.createAccount(type, "BRL").getAccountId();
     }
