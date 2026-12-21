@@ -1,3 +1,5 @@
+![CI](https://github.com/samuelbaldasso/Java-Banking-Core/actions/workflows/ci.yml/badge.svg)
+
 # Banking Ledger Core System
 
 A learning project implementing double-entry bookkeeping principles with distributed-systems architectural patterns, built to work through the design of a high-integrity financial transaction engine. Not deployed to production or load-tested at scale — see the Production Checklist below for exactly what's implemented vs. what's still open.
