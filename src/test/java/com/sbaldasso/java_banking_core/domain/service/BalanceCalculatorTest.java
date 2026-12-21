@@ -64,6 +64,22 @@ class BalanceCalculatorTest {
     }
 
     @Test
+    void shouldNotDependOnEntryOrder() {
+        // Given: the decrease comes before the increase that covers it
+        Account account = Account.create(AccountType.ASSET, "BRL");
+
+        List<LedgerEntry> entries = List.of(
+                createEntry(EntryType.CREDIT, "10"),
+                createEntry(EntryType.DEBIT, "10"));
+
+        // When: calculate balance
+        Money balance = calculator.calculateBalance(account, entries);
+
+        // Then: only the total matters
+        assertTrue(balance.isZero());
+    }
+
+    @Test
     void shouldReturnZeroForNoEntries() {
         // Given: account with no entries
         Account account = Account.create(AccountType.ASSET, "BRL");

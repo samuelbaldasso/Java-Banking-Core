@@ -45,7 +45,6 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 ## Known limitations
 
 - **Reused `externalId` is only refused in a race:** two simultaneous requests with the same `externalId` and different accounts end in 201 and 409. If the second arrives later, it gets the first transaction back, even though its body is different.
-- **Debit and credit on the same empty account:** the transaction is accepted, but reading that account's balance can then fail, because the calculation passes through a negative value.
 - **Encryption is not in use:** a Jasypt converter (`PBEWITHHMACSHA512ANDAES_256`) is configured, but no entity field uses it.
 - **Domain layer depends on Spring:** its services use the `@Service` annotation.
 - **Kafka is not in `docker-compose.yml`:** without a broker, outbox events are marked `FAILED` after 5 attempts.

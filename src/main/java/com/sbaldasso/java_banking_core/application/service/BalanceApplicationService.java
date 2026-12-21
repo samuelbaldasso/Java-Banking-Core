@@ -148,9 +148,6 @@ public class BalanceApplicationService {
          * This is the optimized path that loads only incremental entries.
          */
         private Money calculateBalanceFromSnapshot(Account account, BalanceSnapshot snapshot, Instant asOfTime) {
-                // Start with snapshot balance
-                Money balance = snapshot.getBalance();
-
                 // Load only entries after snapshot time (and before asOfTime if specified)
                 List<LedgerEntryJpaEntity> entryEntities;
 
@@ -169,14 +166,7 @@ public class BalanceApplicationService {
                                 .map(entryMapper::toDomain)
                                 .collect(Collectors.toList());
 
-                // Apply incremental entries to snapshot balance
-                for (LedgerEntry entry : entries) {
-                        if (asOfTime == null || !entry.getEventTime().isAfter(asOfTime)) {
-                                balance = applyEntryToBalance(balance, entry, account.getAccountType());
-                        }
-                }
-
-                return balance;
+                return balanceCalculator.applyEntries(snapshot.getBalance(), entries, account.getAccountType());
         }
 
         /**
@@ -198,32 +188,5 @@ public class BalanceApplicationService {
                                 .collect(Collectors.toList());
 
                 return balanceCalculator.calculateBalanceAsOf(account, entries, asOfTime);
-        }
-
-        /**
-         * Applies a single entry to the balance (copied from BalanceCalculator logic).
-         */
-        private Money applyEntryToBalance(Money currentBalance, LedgerEntry entry,
-                        com.sbaldasso.java_banking_core.domain.valueobject.AccountType accountType) {
-                boolean isIncrease = shouldIncreaseBalance(accountType, entry.isDebit());
-
-                if (isIncrease) {
-                        return currentBalance.add(entry.getAmount());
-                } else {
-                        return currentBalance.subtract(entry.getAmount());
-                }
-        }
-
-        /**
-         * Determines if an entry should increase the balance (copied from
-         * BalanceCalculator logic).
-         */
-        private boolean shouldIncreaseBalance(
-                        com.sbaldasso.java_banking_core.domain.valueobject.AccountType accountType,
-                        boolean isDebit) {
-                return switch (accountType) {
-                        case ASSET, EXPENSE -> isDebit;
-                        case LIABILITY, EQUITY, REVENUE -> !isDebit;
-                };
         }
 }

@@ -13,6 +13,8 @@ import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -258,6 +260,29 @@ class BalanceSnapshotIntegrationTest {
                                 balanceService.getBalance(account.getAccountId()).getBalance());
                 assertEquals(new BigDecimal("100.00"),
                                 balanceService.getBalanceAsOf(account.getAccountId(), Instant.now()).getBalance());
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "DEBIT, CREDIT", "CREDIT, DEBIT" })
+        void shouldKeepAccountUsableAfterDebitAndCreditOnIt(EntryType first, EntryType second) {
+                UUID accountId = accountService.createAccount(AccountType.ASSET, "BRL").getAccountId();
+
+                postToSameAccount(accountId, first, second);
+                assertEquals(new BigDecimal("0.00"), balanceService.getBalance(accountId).getBalance());
+
+                // Same check when the balance starts from a snapshot
+                snapshotService.createCurrentSnapshotForAccount(accountId);
+                postToSameAccount(accountId, first, second);
+                assertEquals(new BigDecimal("0.00"), balanceService.getBalance(accountId).getBalance());
+        }
+
+        private void postToSameAccount(UUID accountId, EntryType first, EntryType second) {
+                ledgerService.postTransaction(new PostTransactionCommand(
+                                UUID.randomUUID(),
+                                EventType.TRANSFER,
+                                List.of(
+                                                new EntryCommand(accountId, BigDecimal.TEN, "BRL", first),
+                                                new EntryCommand(accountId, BigDecimal.TEN, "BRL", second))));
         }
 
         @Test
