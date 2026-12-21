@@ -10,6 +10,7 @@ import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
 import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -70,6 +71,16 @@ class LedgerConcurrencyTest {
 
         assertEquals(results.get(0), results.get(1));
         assertEquals(new BigDecimal("10.00"), balances.getBalance(customer).getBalance());
+    }
+
+    @Test
+    void shouldRejectTransferWithoutFunds() {
+        UUID a = account(AccountType.ASSET);
+        UUID b = account(AccountType.ASSET);
+
+        assertThrows(InvalidTransactionException.class,
+                () -> ledger.postTransaction(transfer(UUID.randomUUID(), b, a, "50")));
+        assertEquals(new BigDecimal("0.00"), balances.getBalance(a).getBalance());
     }
 
     private UUID account(AccountType type) {

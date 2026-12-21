@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -40,6 +41,7 @@ public class LedgerApplicationService {
         private final LedgerTransactionJpaRepository transactionRepository;
         private final TransactionProcessor transactionProcessor;
         private final OutboxService outboxService;
+        private final BalanceApplicationService balanceService;
         private final AccountMapper accountMapper;
         private final LedgerTransactionMapper transactionMapper;
 
@@ -48,12 +50,14 @@ public class LedgerApplicationService {
                         LedgerTransactionJpaRepository transactionRepository,
                         TransactionProcessor transactionProcessor,
                         OutboxService outboxService,
+                        BalanceApplicationService balanceService,
                         AccountMapper accountMapper,
                         LedgerTransactionMapper transactionMapper) {
                 this.accountRepository = accountRepository;
                 this.transactionRepository = transactionRepository;
                 this.transactionProcessor = transactionProcessor;
                 this.outboxService = outboxService;
+                this.balanceService = balanceService;
                 this.accountMapper = accountMapper;
                 this.transactionMapper = transactionMapper;
         }
@@ -77,7 +81,9 @@ public class LedgerApplicationService {
                 }
 
                 // Load and lock all affected accounts
-                Map<UUID, Account> accounts = loadAndLockAccounts(command);
+                Map<UUID, Account> accounts = lockAccounts(command.getEntries().stream()
+                                .map(EntryCommand::getAccountId)
+                                .toList());
 
                 // Re-check after the lock: a duplicate request may have committed while we
                 // waited
@@ -93,6 +99,9 @@ public class LedgerApplicationService {
 
                 // Create ledger entries
                 List<LedgerEntry> entries = createEntries(command, accounts);
+
+                // Accounts are locked, so the balance cannot change before we commit
+                validateFunds(accounts, entries);
 
                 // Create and validate transaction
                 LedgerTransaction transaction = LedgerTransaction.create(
@@ -145,6 +154,12 @@ public class LedgerApplicationService {
                                 originalTransaction,
                                 reversalExternalId);
 
+                // The account that received the money may have spent it already
+                List<UUID> accountIds = reversalTransaction.getEntries().stream()
+                                .map(LedgerEntry::getAccountId)
+                                .toList();
+                validateFunds(lockAccounts(accountIds), reversalTransaction.getEntries());
+
                 // Post the reversal
                 transactionProcessor.executeReversal(originalTransaction, reversalTransaction);
 
@@ -182,16 +197,14 @@ public class LedgerApplicationService {
         }
 
         /**
-         * Loads and locks all accounts involved in the transaction.
+         * Loads and locks the given accounts.
          * Uses pessimistic locking to ensure serialized access.
          */
-        private Map<UUID, Account> loadAndLockAccounts(PostTransactionCommand command) {
-                // 1. Extrai os IDs
-                // 2. Remove duplicatas (distinct) para não travar o mesmo ID duas vezes
-                // 3. Ordena os UUIDs (Comparable) para garantir a ordem de travamento
-                // 4. Coleta para LISTA (que mantém a ordem)
-                List<UUID> sortedAccountIds = command.getEntries().stream()
-                                .map(EntryCommand::getAccountId)
+        private Map<UUID, Account> lockAccounts(List<UUID> accountIds) {
+                // 1. Remove duplicatas (distinct) para não travar o mesmo ID duas vezes
+                // 2. Ordena os UUIDs (Comparable) para garantir a ordem de travamento
+                // 3. Coleta para LISTA (que mantém a ordem)
+                List<UUID> sortedAccountIds = accountIds.stream()
                                 .distinct()
                                 .sorted()
                                 .toList(); // Java 16+ ou .collect(Collectors.toList())
@@ -222,6 +235,35 @@ public class LedgerApplicationService {
                         // Validate currency matches
                         account.validateCurrency(entryCmd.getCurrency());
                 }
+        }
+
+        /**
+         * Rejects the entries if they would leave any account with a negative balance.
+         * Must run while the accounts are locked; otherwise two concurrent transfers
+         * could both see the same balance and spend it twice.
+         */
+        private void validateFunds(Map<UUID, Account> accounts, List<LedgerEntry> newEntries) {
+                for (Account account : accounts.values()) {
+                        BigDecimal balance = balanceService.getBalance(account.getAccountId()).getBalance();
+                        for (LedgerEntry entry : newEntries) {
+                                if (entry.getAccountId().equals(account.getAccountId())) {
+                                        balance = balance.add(signedAmount(account, entry));
+                                }
+                        }
+                        if (balance.signum() < 0) {
+                                throw new InvalidTransactionException(
+                                                "Insufficient funds in account " + account.getAccountId());
+                        }
+                }
+        }
+
+        private BigDecimal signedAmount(Account account, LedgerEntry entry) {
+                boolean increases = switch (account.getAccountType()) {
+                        case ASSET, EXPENSE -> entry.isDebit();
+                        case LIABILITY, EQUITY, REVENUE -> !entry.isDebit();
+                };
+                BigDecimal amount = entry.getAmount().getAmount();
+                return increases ? amount : amount.negate();
         }
 
         /**

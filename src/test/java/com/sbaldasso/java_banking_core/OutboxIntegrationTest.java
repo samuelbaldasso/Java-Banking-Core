@@ -147,10 +147,10 @@ class OutboxIntegrationTest {
 
         PostTransactionCommand command = new PostTransactionCommand(
                 UUID.randomUUID(),
-                EventType.TRANSFER,
+                EventType.DEPOSIT,
                 List.of(
-                        new EntryCommand(accountA.getAccountId(), new BigDecimal("25"), "USD", EntryType.CREDIT),
-                        new EntryCommand(accountB.getAccountId(), new BigDecimal("25"), "USD", EntryType.DEBIT)));
+                        new EntryCommand(accountA.getAccountId(), new BigDecimal("25"), "USD", EntryType.DEBIT),
+                        new EntryCommand(accountB.getAccountId(), new BigDecimal("25"), "USD", EntryType.CREDIT)));
 
         TransactionDto transaction = ledgerService.postTransaction(command);
         UUID transactionId = transaction.getTransactionId();
@@ -197,10 +197,10 @@ class OutboxIntegrationTest {
 
         PostTransactionCommand command = new PostTransactionCommand(
                 UUID.randomUUID(),
-                EventType.WITHDRAWAL,
+                EventType.DEPOSIT,
                 List.of(
-                        new EntryCommand(accountA.getAccountId(), new BigDecimal("75"), "EUR", EntryType.CREDIT),
-                        new EntryCommand(accountB.getAccountId(), new BigDecimal("75"), "EUR", EntryType.DEBIT)));
+                        new EntryCommand(accountA.getAccountId(), new BigDecimal("75"), "EUR", EntryType.DEBIT),
+                        new EntryCommand(accountB.getAccountId(), new BigDecimal("75"), "EUR", EntryType.CREDIT)));
 
         TransactionDto transaction = ledgerService.postTransaction(command);
         UUID transactionId = transaction.getTransactionId();
