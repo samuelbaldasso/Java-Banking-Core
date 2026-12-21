@@ -9,6 +9,7 @@ import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionExcept
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
+import com.sbaldasso.java_banking_core.domain.valueobject.TransactionStatus;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +82,23 @@ class LedgerConcurrencyTest {
         assertThrows(InvalidTransactionException.class,
                 () -> ledger.postTransaction(transfer(UUID.randomUUID(), b, a, "50")));
         assertEquals(new BigDecimal("0.00"), balances.getBalance(a).getBalance());
+    }
+
+    @Test
+    void shouldRejectReversalWhenMoneyWasAlreadySpent() {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        UUID shop = account(AccountType.ASSET);
+        UUID deposit = ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "30"))
+                .getTransactionId();
+        ledger.postTransaction(transfer(UUID.randomUUID(), shop, customer, "30"));
+
+        assertThrows(InvalidTransactionException.class,
+                () -> ledger.reverseTransaction(deposit, UUID.randomUUID()));
+
+        assertEquals(TransactionStatus.POSTED, ledger.getTransaction(deposit).getStatus());
+        assertEquals(new BigDecimal("0.00"), balances.getBalance(customer).getBalance());
+        assertEquals(new BigDecimal("30.00"), balances.getBalance(funding).getBalance());
     }
 
     private UUID account(AccountType type) {
