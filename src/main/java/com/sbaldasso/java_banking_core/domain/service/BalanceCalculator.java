@@ -4,7 +4,6 @@ import com.sbaldasso.java_banking_core.domain.model.Account;
 import com.sbaldasso.java_banking_core.domain.model.LedgerEntry;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.Money;
-import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
@@ -24,7 +23,6 @@ import java.util.List;
  * 
  * Only POSTED transactions impact balance.
  */
-@Service
 public class BalanceCalculator {
 
     /**

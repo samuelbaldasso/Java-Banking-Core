@@ -47,5 +47,4 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 ## Known limitations
 
 - **Encryption is not in use:** a Jasypt converter (`PBEWITHHMACSHA512ANDAES_256`) is configured, but no entity field uses it.
-- **Domain layer depends on Spring:** its services use the `@Service` annotation.
 - **Kafka is not in `docker-compose.yml`:** without a broker, outbox events are marked `FAILED` after 5 attempts.
