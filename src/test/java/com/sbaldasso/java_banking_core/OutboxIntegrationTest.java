@@ -16,6 +16,7 @@ import com.sbaldasso.java_banking_core.infrastructure.scheduler.OutboxProcessor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.test.context.TestPropertySource;
@@ -41,11 +42,8 @@ import static org.mockito.Mockito.*;
  * 4. Failed events are marked appropriately after max retries
  */
 @SpringBootTest
+@Import(PostgresTestConfig.class)
 @TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:h2:mem:outbox_testdb;DB_CLOSE_DELAY=-1",
-        "spring.datasource.driver-class-name=org.h2.Driver",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.flyway.enabled=false",
         "ledger.outbox.processor.enabled=true",
         "ledger.outbox.processor.polling-interval-ms=1000",
         "ledger.outbox.processor.batch-size=10",
@@ -149,10 +147,10 @@ class OutboxIntegrationTest {
 
         PostTransactionCommand command = new PostTransactionCommand(
                 UUID.randomUUID(),
-                EventType.TRANSFER,
+                EventType.DEPOSIT,
                 List.of(
-                        new EntryCommand(accountA.getAccountId(), new BigDecimal("25"), "USD", EntryType.CREDIT),
-                        new EntryCommand(accountB.getAccountId(), new BigDecimal("25"), "USD", EntryType.DEBIT)));
+                        new EntryCommand(accountA.getAccountId(), new BigDecimal("25"), "USD", EntryType.DEBIT),
+                        new EntryCommand(accountB.getAccountId(), new BigDecimal("25"), "USD", EntryType.CREDIT)));
 
         TransactionDto transaction = ledgerService.postTransaction(command);
         UUID transactionId = transaction.getTransactionId();
@@ -199,10 +197,10 @@ class OutboxIntegrationTest {
 
         PostTransactionCommand command = new PostTransactionCommand(
                 UUID.randomUUID(),
-                EventType.WITHDRAWAL,
+                EventType.DEPOSIT,
                 List.of(
-                        new EntryCommand(accountA.getAccountId(), new BigDecimal("75"), "EUR", EntryType.CREDIT),
-                        new EntryCommand(accountB.getAccountId(), new BigDecimal("75"), "EUR", EntryType.DEBIT)));
+                        new EntryCommand(accountA.getAccountId(), new BigDecimal("75"), "EUR", EntryType.DEBIT),
+                        new EntryCommand(accountB.getAccountId(), new BigDecimal("75"), "EUR", EntryType.CREDIT)));
 
         TransactionDto transaction = ledgerService.postTransaction(command);
         UUID transactionId = transaction.getTransactionId();

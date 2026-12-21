@@ -15,6 +15,7 @@ import com.sbaldasso.java_banking_core.domain.valueobject.TransactionStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,11 +31,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * restored
  */
 @SpringBootTest
+@Import(PostgresTestConfig.class)
 @TestPropertySource(properties = {
-                "spring.datasource.url=jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1",
-                "spring.datasource.driver-class-name=org.h2.Driver",
-                "spring.jpa.hibernate.ddl-auto=create-drop",
-                "spring.flyway.enabled=false",
                 "spring.kafka.producer.bootstrap-servers=localhost:9092",
                 "spring.kafka.consumer.bootstrap-servers=localhost:9092"
 })
