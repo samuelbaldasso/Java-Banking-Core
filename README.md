@@ -48,7 +48,3 @@ The rule "a reversed transaction cannot be reversed again" already existed in th
 The fix was to lock the row that both requests share: the original transaction. The second request now waits, reads `REVERSED`, and is refused by the existing rule. The same test passes 10 times out of 10.
 
 The same approach exposed two more bugs: concurrent duplicate requests got a database error instead of the existing transaction, and a transfer from an empty account was accepted. All three are covered by [`LedgerConcurrencyTest`](./src/test/java/com/sbaldasso/java_banking_core/LedgerConcurrencyTest.java).
-
-## Known limitations
-
-- **No key rotation:** changing `ENCRYPTION_KEY` makes the account numbers already stored unreadable.
