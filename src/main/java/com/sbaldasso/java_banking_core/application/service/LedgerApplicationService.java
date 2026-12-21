@@ -4,12 +4,14 @@ import com.sbaldasso.java_banking_core.application.command.EntryCommand;
 import com.sbaldasso.java_banking_core.application.command.PostTransactionCommand;
 import com.sbaldasso.java_banking_core.application.dto.LedgerEntryDto;
 import com.sbaldasso.java_banking_core.application.dto.TransactionDto;
+import com.sbaldasso.java_banking_core.domain.exception.DuplicateExternalIdException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
 import com.sbaldasso.java_banking_core.domain.model.Account;
 import com.sbaldasso.java_banking_core.domain.model.LedgerEntry;
 import com.sbaldasso.java_banking_core.domain.model.LedgerTransaction;
 import com.sbaldasso.java_banking_core.domain.service.TransactionProcessor;
+import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.Money;
 import com.sbaldasso.java_banking_core.infrastructure.persistence.entity.AccountJpaEntity;
 import com.sbaldasso.java_banking_core.infrastructure.persistence.entity.LedgerTransactionJpaEntity;
@@ -25,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -64,8 +67,8 @@ public class LedgerApplicationService {
 
         /**
          * Posts a transaction to the ledger.
-         * Implements idempotency via externalId - same externalId returns existing
-         * transaction.
+         * Implements idempotency via externalId - a retry with the same content returns
+         * the existing transaction, and different content is refused.
          */
         public TransactionDto postTransaction(PostTransactionCommand command) {
                 // Check for idempotency - if transaction with this externalId already exists,
@@ -77,7 +80,7 @@ public class LedgerApplicationService {
                         logger.info("Transaction with externalId {} already exists, returning existing transaction",
                                         command.getExternalId());
                         LedgerTransaction existing = transactionMapper.toDomain(existingEntity.get());
-                        return toDto(existing);
+                        return toDtoIfSameContent(existing, command);
                 }
 
                 // Load and lock all affected accounts
@@ -91,7 +94,7 @@ public class LedgerApplicationService {
                 if (existingEntity.isPresent()) {
                         logger.info("Transaction with externalId {} was posted by a concurrent request, returning it",
                                         command.getExternalId());
-                        return toDto(transactionMapper.toDomain(existingEntity.get()));
+                        return toDtoIfSameContent(transactionMapper.toDomain(existingEntity.get()), command);
                 }
 
                 // Validate all accounts can accept transactions and currency matches
@@ -146,6 +149,12 @@ public class LedgerApplicationService {
                         logger.info("Reversal with externalId {} already exists, returning existing reversal",
                                         reversalExternalId);
                         LedgerTransaction existingReversal = transactionMapper.toDomain(existingReversalEntity.get());
+                        boolean reversesThisTransaction = originalTransaction.getReversalTransactionId()
+                                        .filter(existingReversal.getTransactionId()::equals)
+                                        .isPresent();
+                        if (!reversesThisTransaction) {
+                                throw new DuplicateExternalIdException(reversalExternalId);
+                        }
                         return toDto(existingReversal);
                 }
 
@@ -197,6 +206,36 @@ public class LedgerApplicationService {
 
                 LedgerTransaction transaction = transactionMapper.toDomain(entity);
                 return toDto(transaction);
+        }
+
+        /**
+         * Returns the existing transaction if the command is a retry of it.
+         * 
+         * @throws DuplicateExternalIdException if the command has different content
+         */
+        private TransactionDto toDtoIfSameContent(LedgerTransaction existing, PostTransactionCommand command) {
+                Map<EntryContent, Long> existingEntries = countByContent(existing.getEntries().stream()
+                                .map(entry -> new EntryContent(entry.getAccountId(), entry.getAmount(),
+                                                entry.getEntryType()))
+                                .toList());
+                Map<EntryContent, Long> commandEntries = countByContent(command.getEntries().stream()
+                                .map(entry -> new EntryContent(entry.getAccountId(),
+                                                Money.of(entry.getAmount(), entry.getCurrency()),
+                                                entry.getEntryType()))
+                                .toList());
+
+                if (existing.getEventType() != command.getEventType() || !existingEntries.equals(commandEntries)) {
+                        throw new DuplicateExternalIdException(command.getExternalId());
+                }
+                return toDto(existing);
+        }
+
+        /** Counts equal entries, so the comparison ignores order but not repetition. */
+        private Map<EntryContent, Long> countByContent(List<EntryContent> entries) {
+                return entries.stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+        }
+
+        private record EntryContent(UUID accountId, Money amount, EntryType entryType) {
         }
 
         /**

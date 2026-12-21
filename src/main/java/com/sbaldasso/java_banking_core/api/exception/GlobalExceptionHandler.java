@@ -1,6 +1,7 @@
 package com.sbaldasso.java_banking_core.api.exception;
 
 import com.sbaldasso.java_banking_core.domain.exception.DomainException;
+import com.sbaldasso.java_banking_core.domain.exception.DuplicateExternalIdException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
 import org.hibernate.exception.ConstraintViolationException;
@@ -156,6 +157,14 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles an external ID that already belongs to a different transaction (409).
+     */
+    @ExceptionHandler(DuplicateExternalIdException.class)
+    public ProblemDetail handleDuplicateExternalIdException(DuplicateExternalIdException ex) {
+        return duplicateExternalId(ex.getMessage());
+    }
+
+    /**
      * Handles two concurrent requests that use the same external ID for different
      * accounts (409). Any other integrity violation is a server error (500).
      */
@@ -166,9 +175,11 @@ public class GlobalExceptionHandler {
             return handleGenericException(ex);
         }
 
-        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
-                HttpStatus.CONFLICT,
-                "External ID is already used by another transaction");
+        return duplicateExternalId("External ID is already used by another transaction");
+    }
+
+    private ProblemDetail duplicateExternalId(String detail) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, detail);
         problemDetail.setTitle("Duplicate External ID");
         problemDetail.setType(URI.create("https://banking-ledger.com/errors/duplicate-external-id"));
         problemDetail.setProperty("timestamp", Instant.now());

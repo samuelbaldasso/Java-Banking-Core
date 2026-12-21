@@ -26,7 +26,8 @@ public class TransactionController {
      * Posts a new transaction to the ledger.
      * POST /api/v1/transactions
      * 
-     * Idempotent: same externalId returns existing transaction
+     * Idempotent: same externalId and content returns existing transaction;
+     * different content returns 409
      */
     @PostMapping
     public ResponseEntity<TransactionDto> postTransaction(@RequestBody PostTransactionCommand command) {
@@ -52,7 +53,8 @@ public class TransactionController {
      * Reverses a posted transaction.
      * POST /api/v1/transactions/{transactionId}/reverse
      * 
-     * Idempotent: same reversalExternalId returns existing reversal
+     * Idempotent: same reversalExternalId returns existing reversal; 409 if it
+     * belongs to another transaction
      */
     @PostMapping("/{transactionId}/reverse")
     public ResponseEntity<TransactionDto> reverseTransaction(
