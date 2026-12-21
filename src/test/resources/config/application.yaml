@@ -1,0 +1,3 @@
+# Loaded on top of the main application.yaml, only in tests
+encryption:
+  key: key-for-tests-only

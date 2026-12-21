@@ -22,8 +22,19 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class EncryptionConfig {
 
-    @Value("${encryption.key:CHANGE_THIS_IN_PRODUCTION}")
-    private String encryptionKey;
+    private final String encryptionKey;
+
+    /**
+     * Refuses to start without a key: a default one would be public in the
+     * repository, and data encrypted with it would not be protected.
+     */
+    public EncryptionConfig(@Value("${encryption.key:}") String encryptionKey) {
+        if (encryptionKey.isBlank()) {
+            throw new IllegalStateException(
+                    "No encryption key: set the ENCRYPTION_KEY environment variable");
+        }
+        this.encryptionKey = encryptionKey;
+    }
 
     /**
      * Creates a string encryptor bean for encrypting sensitive data.

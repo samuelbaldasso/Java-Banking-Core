@@ -17,8 +17,11 @@ You need JDK 21+ and Docker. In a Bash shell:
 ```bash
 docker compose up -d db keycloak kafka
 export SPRING_DATASOURCE_PASSWORD=password
+export ENCRYPTION_KEY=replace-with-a-long-secret
 ./mvnw spring-boot:run
 ```
+
+The app does not start without `ENCRYPTION_KEY`. Keep using the same key: account numbers saved with one key cannot be read with another.
 
 `http://localhost:8080/actuator/health` is public. Every other endpoint needs a token: see [KEYCLOAK_SETUP.md](./KEYCLOAK_SETUP.md) and [AUTHENTICATION.md](./AUTHENTICATION.md).
 
@@ -48,4 +51,4 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 
 ## Known limitations
 
-- **Encryption key has a public default:** account numbers are encrypted with `ENCRYPTION_KEY`, but if it is not set the app falls back to the value in `application.yaml` instead of refusing to start. There is no key rotation.
+- **No key rotation:** changing `ENCRYPTION_KEY` makes the account numbers already stored unreadable.
