@@ -33,7 +33,7 @@ To run the tests, which start their own PostgreSQL in Docker: `./mvnw test`.
 
 **Correct with reversals, not updates.** Posted entries are never changed. A reversal is a new transaction with the debits and credits swapped, so the history of a mistake stays visible. A reversal is refused if the account that received the money no longer has it.
 
-**Accept retries, refuse reuse.** The client sends an `externalId` with each transaction. If the same request arrives again, even at the same moment, it gets the original transaction back. If the `externalId` comes with different content, the API answers 409.
+**Accept retries, refuse reuse.** The client sends an `externalId` with each transaction. If the same request arrives again, even at the same moment, it gets the original transaction back, with status 200 instead of 201. If the `externalId` comes with different content, the API answers 409.
 
 **Save events with the data (transactional outbox).** Each transaction writes its event to an `outbox_events` table in the same database transaction, and a scheduled job publishes it to Kafka. A crash between the commit and the publish does not lose the event, but consumers may receive it twice. Details in [OUTBOX_PATTERN.md](./OUTBOX_PATTERN.md).
 

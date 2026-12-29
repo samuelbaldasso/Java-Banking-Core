@@ -60,8 +60,9 @@ class IdempotencyIntegrationTest {
 
         // Entry order and trailing zeros do not change the content
         postTransaction(externalId, "DEPOSIT", entry(funding, "10.00", "CREDIT"), debit)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.transactionId").value(transactionId));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactionId").value(transactionId))
+                .andExpect(jsonPath("$.replayed").doesNotExist());
     }
 
     @Test
@@ -99,7 +100,7 @@ class IdempotencyIntegrationTest {
         String reversalId = transactionId(reverse(first, reversalExternalId));
 
         reverse(first, reversalExternalId)
-                .andExpect(status().isCreated())
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.transactionId").value(reversalId));
         reverse(second, reversalExternalId).andExpect(status().isConflict());
     }

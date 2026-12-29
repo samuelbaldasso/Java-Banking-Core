@@ -29,18 +29,13 @@ public class TransactionController {
      * Posts a new transaction to the ledger.
      * POST /api/v1/transactions
      * 
-     * Idempotent: same externalId and content returns existing transaction;
-     * different content returns 409
+     * Idempotent: returns 201 for a new transaction and 200 with the existing one
+     * for the same externalId and content; different content returns 409
      */
     @PostMapping
     @PreAuthorize("@accountAccess.canPost(#command)")
     public ResponseEntity<TransactionDto> postTransaction(@Valid @RequestBody PostTransactionCommand command) {
-        TransactionDto transaction = ledgerService.postTransaction(command);
-
-        // Return 200 if transaction already existed (idempotency), 201 if newly created
-        // We can check by comparing if transaction was just created
-        HttpStatus status = HttpStatus.CREATED;
-        return ResponseEntity.status(status).body(transaction);
+        return createdOrReplayed(ledgerService.postTransaction(command));
     }
 
     /**
@@ -58,8 +53,8 @@ public class TransactionController {
      * Reverses a posted transaction.
      * POST /api/v1/transactions/{transactionId}/reverse
      * 
-     * Idempotent: same reversalExternalId returns existing reversal; 409 if it
-     * belongs to another transaction
+     * Idempotent: returns 201 for a new reversal and 200 with the existing one for
+     * the same reversalExternalId; 409 if it belongs to another transaction
      */
     @PostMapping("/{transactionId}/reverse")
     @PreAuthorize("@accountAccess.canReverse(#transactionId)")
@@ -71,7 +66,12 @@ public class TransactionController {
                 transactionId,
                 request.getReversalExternalId());
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(reversalTransaction);
+        return createdOrReplayed(reversalTransaction);
+    }
+
+    private ResponseEntity<TransactionDto> createdOrReplayed(TransactionDto transaction) {
+        HttpStatus status = transaction.isReplayed() ? HttpStatus.OK : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(transaction);
     }
 
     /**
