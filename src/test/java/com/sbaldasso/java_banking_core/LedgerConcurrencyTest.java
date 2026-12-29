@@ -37,6 +37,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -156,7 +159,10 @@ class LedgerConcurrencyTest {
                   {"accountId": "%s", "amount": 10, "currency": "BRL", "entryType": "DEBIT"},
                   {"accountId": "%s", "amount": 10, "currency": "BRL", "entryType": "CREDIT"}]}
                 """.formatted(externalId, account(AccountType.ASSET), account(AccountType.LIABILITY));
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").with(user("admin").roles("ADMIN")))
+                .apply(springSecurity())
+                .build();
 
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<Integer> response = transactionTemplate.execute(status -> {

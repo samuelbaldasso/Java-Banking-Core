@@ -14,6 +14,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -33,6 +35,8 @@ public class OutboxProcessor {
 
     private static final Logger logger = LoggerFactory.getLogger(OutboxProcessor.class);
 
+    private static final long MAX_BACKOFF_MS = Duration.ofHours(1).toMillis();
+
     private final OutboxEventRepository outboxRepository;
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final ObjectMapper objectMapper;
@@ -45,6 +49,9 @@ public class OutboxProcessor {
 
     @Value("${ledger.outbox.processor.max-retries:5}")
     private int maxRetries;
+
+    @Value("${ledger.outbox.processor.retry-backoff-ms:10000}")
+    private long retryBackoffMs;
 
     @Value("${ledger.kafka.topics.transaction-posted}")
     private String transactionPostedTopic;
@@ -184,7 +191,7 @@ public class OutboxProcessor {
 
     /**
      * Handles failures during event processing.
-     * Implements retry logic with max retry limit.
+     * Schedules the next attempt, or gives up after the max retry limit.
      */
     private void handleProcessingFailure(OutboxEventJpaEntity event, Exception exception) {
         logger.error("Failed to process outbox event: id={}, type={}, attempt={}, error={}",
@@ -198,9 +205,23 @@ public class OutboxProcessor {
             logger.error("Max retries exceeded for outbox event: id={}, marking as FAILED",
                     event.getId());
             event.markAsFailed();
+        } else {
+            event.scheduleRetry(Instant.now().plus(backoffAfter(event.getRetryCount())));
         }
 
         outboxRepository.save(event);
+    }
+
+    /**
+     * Doubles the wait after each failure: with 10 seconds, it waits 10, 20, 40...
+     * and never more than one hour.
+     */
+    private Duration backoffAfter(int failures) {
+        long factor = 1L << Math.min(failures - 1, 30);
+        // Compare by division: the multiplication could overflow
+        return Duration.ofMillis(retryBackoffMs > MAX_BACKOFF_MS / factor
+                ? MAX_BACKOFF_MS
+                : retryBackoffMs * factor);
     }
 
     /**

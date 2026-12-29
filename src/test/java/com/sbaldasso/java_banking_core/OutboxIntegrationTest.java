@@ -24,6 +24,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -47,7 +49,8 @@ import static org.mockito.Mockito.*;
         "ledger.outbox.processor.enabled=true",
         "ledger.outbox.processor.polling-interval-ms=1000",
         "ledger.outbox.processor.batch-size=10",
-        "ledger.outbox.processor.max-retries=3"
+        "ledger.outbox.processor.max-retries=3",
+        "ledger.outbox.processor.retry-backoff-ms=0"
 })
 @Transactional
 class OutboxIntegrationTest {
@@ -187,6 +190,32 @@ class OutboxIntegrationTest {
 
         assertEquals(OutboxEventJpaEntity.OutboxEventStatus.PROCESSED, processedEvent.getStatus());
         assertNotNull(processedEvent.getProcessedAt());
+    }
+
+    @Test
+    void shouldNotSendEventBeforeItsNextAttempt() {
+        AccountDto accountA = accountService.createAccount(AccountType.ASSET, "BRL");
+        AccountDto accountB = accountService.createAccount(AccountType.LIABILITY, "BRL");
+        UUID transactionId = ledgerService.postTransaction(new PostTransactionCommand(
+                UUID.randomUUID(),
+                EventType.DEPOSIT,
+                List.of(
+                        new EntryCommand(accountA.getAccountId(), new BigDecimal("25"), "BRL", EntryType.DEBIT),
+                        new EntryCommand(accountB.getAccountId(), new BigDecimal("25"), "BRL", EntryType.CREDIT))))
+                .getTransactionId();
+        OutboxEventJpaEntity event = outboxRepository.findByAggregateIdOrderByCreatedAtAsc(transactionId).get(0);
+        when(kafkaTemplate.send(anyString(), anyString(), any()))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        event.scheduleRetry(Instant.now().plus(Duration.ofMinutes(1)));
+        outboxRepository.saveAndFlush(event);
+        outboxProcessor.processOutboxEvents();
+        verify(kafkaTemplate, never()).send(anyString(), anyString(), any());
+
+        event.scheduleRetry(Instant.now().minus(Duration.ofSeconds(1)));
+        outboxRepository.saveAndFlush(event);
+        outboxProcessor.processOutboxEvents();
+        verify(kafkaTemplate, times(1)).send(anyString(), anyString(), any());
     }
 
     @Test

@@ -49,6 +49,10 @@ public class OutboxEventJpaEntity {
     @Enumerated(EnumType.STRING)
     private OutboxEventStatus status;
 
+    // Null until the first failure: the event can be sent right away
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
     public OutboxEventJpaEntity() {
         this.id = UUID.randomUUID();
         this.createdAt = Instant.now();
@@ -135,6 +139,17 @@ public class OutboxEventJpaEntity {
 
     public void setStatus(OutboxEventStatus status) {
         this.status = status;
+    }
+
+    public Instant getNextAttemptAt() {
+        return nextAttemptAt;
+    }
+
+    /**
+     * Keeps the event out of the polls until the given time.
+     */
+    public void scheduleRetry(Instant nextAttemptAt) {
+        this.nextAttemptAt = nextAttemptAt;
     }
 
     /**
