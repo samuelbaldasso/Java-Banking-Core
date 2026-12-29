@@ -121,6 +121,7 @@ curl -X GET http://localhost:8080/api/v1/balances/{accountId} \
 | POST | `/api/v1/transactions/**` | USER or ADMIN |
 | GET | `/api/v1/balances/**` | USER or ADMIN |
 | GET | `/actuator/health` | Public (no auth) |
+| GET | `/actuator/prometheus` | ADMIN |
 
 ## JWT Token Structure
 

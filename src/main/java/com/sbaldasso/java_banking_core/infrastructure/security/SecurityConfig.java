@@ -28,9 +28,9 @@ import org.springframework.security.web.SecurityFilterChain;
  * 4. Spring Security enforces role-based access control
  * 
  * Endpoints:
- * - Public: Health checks, actuator endpoints
+ * - Public: Health checks
  * - Authenticated: All ledger operations
- * - Admin only: Account management (create, block, close)
+ * - Admin only: Account management (create, block, close), metrics
  */
 @Configuration
 @EnableWebSecurity
@@ -52,6 +52,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public endpoints
                         .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
 
                         // Account operations - ADMIN only for creation and management
                         .requestMatchers(HttpMethod.POST, "/api/v1/accounts").hasRole("ADMIN")
