@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,22 +19,26 @@ import java.util.UUID;
 public interface OutboxEventRepository extends JpaRepository<OutboxEventJpaEntity, UUID> {
 
     /**
-     * Finds pending events ordered by creation time (FIFO processing).
-     * Limits results to prevent overwhelming the processor.
-     *
-     * @param limit Maximum number of events to retrieve
-     * @return List of pending events
-     */
-    /**
+     * Finds pending events ordered by creation time, except those waiting for
+     * their next attempt.
      * Locks the returned rows until the caller's transaction ends. Rows locked by
      * another instance are skipped, so two instances never publish the same event.
+     *
+     * @param limit Maximum number of events to retrieve
+     * @param now   Events scheduled for after this time are left out
+     * @return List of pending events
      */
     @Query(value = "SELECT * FROM outbox_events " +
             "WHERE status = 'PENDING' " +
+            "AND (next_attempt_at IS NULL OR next_attempt_at <= :now) " +
             "ORDER BY created_at ASC " +
             "LIMIT :limit " +
             "FOR UPDATE SKIP LOCKED", nativeQuery = true)
-    List<OutboxEventJpaEntity> findPendingEvents(@Param("limit") int limit);
+    List<OutboxEventJpaEntity> findPendingEvents(@Param("limit") int limit, @Param("now") Instant now);
+
+    default List<OutboxEventJpaEntity> findPendingEvents(int limit) {
+        return findPendingEvents(limit, Instant.now());
+    }
 
     /**
      * Finds failed events that are eligible for retry.

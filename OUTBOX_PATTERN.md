@@ -28,7 +28,7 @@ The Transactional Outbox pattern solves this by:
    - The `OutboxProcessor` polls the outbox table
    - Publishes pending events to Kafka
    - Marks successfully published events as processed
-   - Retries failed events with exponential backoff
+   - Retries failed events with exponential backoff: waits at least 10, 20, 40 and 80 seconds between the 5 attempts, and never more than one hour
 
 ## Architecture
 
@@ -91,6 +91,7 @@ public class OutboxEventJpaEntity {
     Integer retryCount;
     String lastError;
     OutboxEventStatus status; // PENDING, PROCESSED, FAILED
+    Instant nextAttemptAt;   // null until the first failure
 }
 ```
 
@@ -138,7 +139,7 @@ ledger:
       polling-interval-ms: 5000  # Poll every 5 seconds
       batch-size: 100            # Process up to 100 events per batch
       max-retries: 5             # Max retry attempts before FAILED
-      retry-backoff-ms: 1000     # Wait between retries
+      retry-backoff-ms: 10000    # Wait after the first failure, doubling each time
 ```
 
 ## Delivery Guarantees
@@ -167,7 +168,7 @@ Outbox status - Pending: 0, Failed: 0
 
 ### Failed Events
 
-Events that fail after max retries are marked as `FAILED`:
+Events that fail after max retries are marked as `FAILED`. With the default configuration, this happens after Kafka refuses an event for about 2.5 minutes:
 - Check the `last_error` column for failure reason
 - Requires manual intervention to republish
 
