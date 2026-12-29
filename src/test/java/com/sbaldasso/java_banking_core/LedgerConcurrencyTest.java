@@ -6,7 +6,9 @@ import com.sbaldasso.java_banking_core.application.service.AccountApplicationSer
 import com.sbaldasso.java_banking_core.application.service.BalanceApplicationService;
 import com.sbaldasso.java_banking_core.application.service.LedgerApplicationService;
 import com.sbaldasso.java_banking_core.application.service.SnapshotApplicationService;
+import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
+import com.sbaldasso.java_banking_core.domain.valueobject.AccountStatus;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
@@ -14,6 +16,8 @@ import com.sbaldasso.java_banking_core.domain.valueobject.TransactionStatus;
 import com.sbaldasso.java_banking_core.infrastructure.persistence.repository.LedgerTransactionJpaRepository;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -30,6 +34,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -101,6 +106,28 @@ class LedgerConcurrencyTest {
 
         assertEquals(results.get(0), results.get(1));
         assertEquals(new BigDecimal("10.00"), balances.getBalance(customer).getBalance());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "block", "unblock" })
+    void shouldKeepAccountClosedWhenItsStatusChangesDuringTheClose(String change) throws Exception {
+        UUID account = account(AccountType.ASSET);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> statusChange = transactionTemplate.execute(status -> {
+                accounts.closeAccount(account);
+                transactions.flush();
+                Future<?> pending = pool.submit(() -> change.equals("block")
+                        ? accounts.blockAccount(account)
+                        : accounts.unblockAccount(account));
+                awaitBlockedOrDone(pending);
+                return pending;
+            });
+
+            ExecutionException refused = assertThrows(ExecutionException.class, statusChange::get);
+            assertInstanceOf(InvalidAccountException.class, refused.getCause());
+        }
+        assertEquals(AccountStatus.CLOSED, accounts.getAccount(account).getStatus());
     }
 
     @Test
