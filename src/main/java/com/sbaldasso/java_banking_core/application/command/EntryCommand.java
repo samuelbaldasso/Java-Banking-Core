@@ -1,5 +1,7 @@
 package com.sbaldasso.java_banking_core.application.command;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
@@ -13,7 +15,14 @@ import java.util.UUID;
 public class EntryCommand {
     @NotNull
     private UUID accountId;
+    /*
+     * The column is DECIMAL(19, 4). Extreme exponents such as 1e100000000 fit in a
+     * short request but keep a CPU busy to round them, so refuse them before that.
+     * Both limits are needed: the digit count in @Digits overflows for 1e2147483647.
+     */
     @NotNull
+    @DecimalMax("999999999999999")
+    @Digits(integer = 15, fraction = 4)
     private BigDecimal amount;
     @NotBlank
     private String currency;
