@@ -8,8 +8,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/ledger_db
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: password
-      # Keycloak configuration for container
-      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://keycloak:8080/realms/banking-realm
+      # Must equal the "iss" claim of the token, which is the address the client used
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://localhost:8180/realms/banking-realm
+      # The app itself downloads the keys, so this one uses the service name
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/banking-realm/protocol/openid-connect/certs
       # Required: comes from your shell or a .env file; the app does not start without it
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
