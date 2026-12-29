@@ -38,7 +38,7 @@ Keycloak will be available at: http://localhost:8180
    - **Client Protocol**: `openid-connect`
    - Click "Next"
 4. Capability config:
-   - Enable **Client authentication**: ON
+   - Enable **Client authentication**: OFF (the token requests below send no client secret)
    - Enable **Authorization**: OFF
    - Enable **Standard flow**: ON
    - Enable **Direct access grants**: ON

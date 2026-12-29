@@ -295,7 +295,7 @@ export ENCRYPTION_KEY=very_strong_encryption_key_here
 - Ensure Keycloak is running: `docker-compose ps keycloak`
 - Check network connectivity to Keycloak
 - Verify `jwk-set-uri` in application.yaml is correct
-- For Docker: Use service name `keycloak` instead of `localhost`
+- For Docker: Use service name `keycloak` instead of `localhost` in `jwk-set-uri` only. `issuer-uri` stays `http://localhost:8180/realms/banking-realm`, because it must equal the `iss` claim of the token
 
 ## Migration from Basic Auth
 
