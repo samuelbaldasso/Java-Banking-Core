@@ -21,7 +21,7 @@ public class BalanceSnapshotJpaEntity {
     @Column(name = "account_id", nullable = false)
     private UUID accountId;
 
-    @Column(name = "balance_amount", nullable = false, precision = 19, scale = 4)
+    @Column(name = "balance_amount", nullable = false, precision = 38, scale = 4)
     private BigDecimal balanceAmount;
 
     @Column(name = "balance_currency", nullable = false, length = 3)
