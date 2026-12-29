@@ -41,24 +41,6 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEventJpaEntit
     }
 
     /**
-     * Finds failed events that are eligible for retry.
-     * Events are retried if they haven't exceeded the max retry count.
-     *
-     * @param maxRetries Maximum number of retry attempts
-     * @param limit      Maximum number of events to retrieve
-     * @return List of failed events eligible for retry
-     */
-    @Query("SELECT e FROM OutboxEventJpaEntity e " +
-            "WHERE e.status = 'PENDING' " +
-            "AND e.retryCount > 0 " +
-            "AND e.retryCount < :maxRetries " +
-            "ORDER BY e.createdAt ASC " +
-            "LIMIT :limit")
-    List<OutboxEventJpaEntity> findEventsForRetry(
-            @Param("maxRetries") int maxRetries,
-            @Param("limit") int limit);
-
-    /**
      * Counts pending events for monitoring.
      */
     long countByStatus(OutboxEventStatus status);
