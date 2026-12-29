@@ -37,18 +37,26 @@ public class AccountJpaEntity {
     @Column(name = "account_number", length = 500)
     private String accountNumber;
 
+    @Column(name = "owner_id", updatable = false)
+    private String ownerId;
+
     // JPA requires a default constructor
     protected AccountJpaEntity() {
     }
 
     public AccountJpaEntity(UUID accountId, AccountType accountType, String currency,
-            AccountStatus status, Instant createdAt, String accountNumber) {
+            AccountStatus status, Instant createdAt, String accountNumber, String ownerId) {
         this.accountId = accountId;
         this.accountType = accountType;
         this.currency = currency;
         this.status = status;
         this.createdAt = createdAt;
         this.accountNumber = accountNumber;
+        this.ownerId = ownerId;
+    }
+
+    public String getOwnerId() {
+        return ownerId;
     }
 
     // Getters and setters

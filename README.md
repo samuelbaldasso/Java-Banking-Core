@@ -37,6 +37,8 @@ To run the tests, which start their own PostgreSQL in Docker: `./mvnw test`.
 
 **Save events with the data (transactional outbox).** Each transaction writes its event to an `outbox_events` table in the same database transaction, and a scheduled job publishes it to Kafka. A crash between the commit and the publish does not lose the event, but consumers may receive it twice. Details in [OUTBOX_PATTERN.md](./OUTBOX_PATTERN.md).
 
+**Check who owns the money, not only the role.** Each account stores its owner, the `sub` claim of a token. A `USER` can read only their own accounts, and can move money only out of them. Balanced entries are not enough: a deposit debits an asset and credits a liability, so both balances go up. A `USER` transaction must therefore take from their accounts exactly what it adds to others, and only an `ADMIN` can bring money in. Tests: [`AccountOwnershipIntegrationTest`](./src/test/java/com/sbaldasso/java_banking_core/AccountOwnershipIntegrationTest.java).
+
 **Encrypt account numbers in the application.** An account can have an `accountNumber`. It is encrypted with Jasypt (`PBEWITHHMACSHA512ANDAES_256`) before it reaches the database, and the API only returns the last two characters. Each value has a random salt, so the database cannot search by account number.
 
 ## A bug I found and fixed
@@ -51,7 +53,6 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 
 ## Known limitations
 
-- **No account ownership:** any user with the `USER` role can read and move money from any account. The API checks roles, not who owns the account.
 - **The outbox holds row locks while it waits for Kafka:** a slow broker means a long database transaction.
 - **Failed events need manual work:** after 5 failed attempts an event is marked `FAILED`, and nothing sends it again.
 - **Accounts can be closed with a balance.**
