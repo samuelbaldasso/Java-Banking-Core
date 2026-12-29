@@ -28,11 +28,14 @@ public class AccountApplicationService {
 
     private final AccountJpaRepository accountRepository;
     private final AccountMapper accountMapper;
+    private final BalanceApplicationService balanceService;
 
     public AccountApplicationService(AccountJpaRepository accountRepository,
-            AccountMapper accountMapper) {
+            AccountMapper accountMapper,
+            BalanceApplicationService balanceService) {
         this.accountRepository = accountRepository;
         this.accountMapper = accountMapper;
+        this.balanceService = balanceService;
     }
 
     /**
@@ -124,14 +127,15 @@ public class AccountApplicationService {
     }
 
     /**
-     * Closes an account.
+     * Closes an account, which must have a zero balance.
+     * The lock keeps money from arriving between the balance check and the close.
      */
     public AccountDto closeAccount(UUID accountId) {
         AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(entity);
-        account.close();
+        account.close(balanceService.getBalance(accountId).getBalance());
 
         entity.setStatus(account.getStatus());
         accountRepository.save(entity);

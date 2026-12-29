@@ -177,6 +177,52 @@ class LedgerConcurrencyTest {
     }
 
     @Test
+    void shouldRefuseToCloseAccountThatReceivesMoneyDuringTheClose() throws Exception {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> close = transactionTemplate.execute(status -> {
+                ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+                transactions.flush();
+                Future<?> pending = pool.submit(() -> accounts.closeAccount(customer));
+                awaitBlockedOrDone(pending);
+                return pending;
+            });
+
+            ExecutionException refused = assertThrows(ExecutionException.class, close::get);
+            assertInstanceOf(InvalidAccountException.class, refused.getCause());
+        }
+        assertEquals(AccountStatus.ACTIVE, accounts.getAccount(customer).getStatus());
+    }
+
+    @Test
+    void shouldCloseAccountOnlyAfterItIsEmpty() {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+
+        assertThrows(InvalidAccountException.class, () -> accounts.closeAccount(customer));
+        assertEquals(AccountStatus.ACTIVE, accounts.getAccount(customer).getStatus());
+
+        ledger.postTransaction(transfer(UUID.randomUUID(), funding, customer, "10"));
+        assertEquals(AccountStatus.CLOSED, accounts.closeAccount(customer).getStatus());
+    }
+
+    @Test
+    void shouldRefuseReversalThatPutsMoneyInClosedAccount() {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        UUID shop = account(AccountType.ASSET);
+        ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+        UUID purchase = ledger.postTransaction(transfer(UUID.randomUUID(), shop, customer, "10")).getTransactionId();
+        accounts.closeAccount(customer);
+
+        assertThrows(InvalidAccountException.class, () -> ledger.reverseTransaction(purchase, UUID.randomUUID()));
+        assertEquals(new BigDecimal("0.00"), balances.getBalance(customer).getBalance());
+    }
+
+    @Test
     void shouldReturnConflictWhenExternalIdIsReusedWithOtherAccounts() throws Exception {
         UUID externalId = UUID.randomUUID();
         UUID funding = account(AccountType.LIABILITY);

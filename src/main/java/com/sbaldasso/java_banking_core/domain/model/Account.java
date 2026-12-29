@@ -4,6 +4,7 @@ import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountStatus;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Objects;
@@ -18,6 +19,7 @@ import java.util.regex.Pattern;
  * Business Rules:
  * - One account, one currency (multi-currency requires multiple accounts)
  * - Accounts are never deleted, only closed
+ * - A closed account has a zero balance, and no transaction can change it
  * - Only ACTIVE accounts can accept new transactions
  * - An account without an owner is internal: only an administrator can use it
  */
@@ -112,6 +114,19 @@ public class Account {
     }
 
     /**
+     * Validates that this account is not closed. Unlike new transactions, a
+     * reversal is allowed on a blocked account.
+     * 
+     * @throws InvalidAccountException if this account is closed
+     */
+    public void validateNotClosed() {
+        if (status == AccountStatus.CLOSED) {
+            throw new InvalidAccountException(
+                    String.format("Account %s is CLOSED and its transactions cannot be reversed", accountId));
+        }
+    }
+
+    /**
      * Validates if the given currency matches this account's currency.
      * 
      * @throws InvalidAccountException if currencies don't match
@@ -146,10 +161,16 @@ public class Account {
 
     /**
      * Closes this account permanently.
-     * Note: In a real system, you'd typically check if balance is zero before
-     * closing.
+     * 
+     * @param balance Current balance of this account
+     * @throws InvalidAccountException if the account still has money, which nobody
+     *                                 could move after the close
      */
-    public void close() {
+    public void close(BigDecimal balance) {
+        if (balance.signum() != 0) {
+            throw new InvalidAccountException(
+                    String.format("Account %s cannot be closed with a balance of %s", accountId, balance));
+        }
         this.status = AccountStatus.CLOSED;
     }
 

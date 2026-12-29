@@ -55,6 +55,5 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 
 - **The outbox holds row locks while it waits for Kafka:** a slow broker means a long database transaction.
 - **Failed events need manual work:** after 5 failed attempts an event is marked `FAILED`, and nothing sends it again.
-- **Accounts can be closed with a balance.**
 - **No key rotation:** account numbers saved with one encryption key cannot be read with another.
 - **No load test yet**, so there are no throughput or latency numbers.
