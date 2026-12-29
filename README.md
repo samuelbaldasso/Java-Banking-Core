@@ -48,3 +48,13 @@ The rule "a reversed transaction cannot be reversed again" already existed in th
 The fix was to lock the row that both requests share: the original transaction. The second request now waits, reads `REVERSED`, and is refused by the existing rule. The same test passes 10 times out of 10.
 
 The same approach exposed two more bugs: concurrent duplicate requests got a database error instead of the existing transaction, and a transfer from an empty account was accepted. All three are covered by [`LedgerConcurrencyTest`](./src/test/java/com/sbaldasso/java_banking_core/LedgerConcurrencyTest.java).
+
+## Known limitations
+
+- **No account ownership:** any user with the `USER` role can read and move money from any account. The API checks roles, not who owns the account.
+- **The outbox holds row locks while it waits for Kafka:** a slow broker means a long database transaction.
+- **Failed events need manual work:** after 5 failed attempts an event is marked `FAILED`, and nothing sends it again.
+- **Accounts can be closed with a balance.**
+- **No key rotation:** account numbers saved with one encryption key cannot be read with another.
+- **No load test yet**, so there are no throughput or latency numbers.
+
