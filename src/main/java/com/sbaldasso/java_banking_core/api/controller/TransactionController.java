@@ -7,6 +7,7 @@ import com.sbaldasso.java_banking_core.application.dto.TransactionDto;
 import com.sbaldasso.java_banking_core.application.service.LedgerApplicationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -32,6 +33,7 @@ public class TransactionController {
      * different content returns 409
      */
     @PostMapping
+    @PreAuthorize("@accountAccess.canPost(#command)")
     public ResponseEntity<TransactionDto> postTransaction(@Valid @RequestBody PostTransactionCommand command) {
         TransactionDto transaction = ledgerService.postTransaction(command);
 
@@ -46,6 +48,7 @@ public class TransactionController {
      * GET /api/v1/transactions/{transactionId}
      */
     @GetMapping("/{transactionId}")
+    @PreAuthorize("@accountAccess.canReadTransaction(#transactionId)")
     public ResponseEntity<TransactionDto> getTransaction(@PathVariable UUID transactionId) {
         TransactionDto transaction = ledgerService.getTransaction(transactionId);
         return ResponseEntity.ok(transaction);
@@ -59,6 +62,7 @@ public class TransactionController {
      * belongs to another transaction
      */
     @PostMapping("/{transactionId}/reverse")
+    @PreAuthorize("@accountAccess.canReverse(#transactionId)")
     public ResponseEntity<TransactionDto> reverseTransaction(
             @PathVariable UUID transactionId,
             @Valid @RequestBody ReverseTransactionRequest request) {

@@ -226,7 +226,7 @@ class SnapshotApplicationServiceTest {
                 currency,
                 com.sbaldasso.java_banking_core.domain.valueobject.AccountStatus.ACTIVE,
                 Instant.now(),
-                null); // accountNumber not needed for tests
+                null, null); // accountNumber not needed for tests
         return entity;
     }
 

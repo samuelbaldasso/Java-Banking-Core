@@ -3,13 +3,16 @@ package com.sbaldasso.java_banking_core.api.controller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import com.sbaldasso.java_banking_core.application.dto.AccountDto;
 import com.sbaldasso.java_banking_core.application.service.AccountApplicationService;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
+import com.sbaldasso.java_banking_core.infrastructure.security.AccountAccess;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -22,9 +25,11 @@ import java.util.UUID;
 public class AccountController {
 
     private final AccountApplicationService accountService;
+    private final AccountAccess accountAccess;
 
-    public AccountController(AccountApplicationService accountService) {
+    public AccountController(AccountApplicationService accountService, AccountAccess accountAccess) {
         this.accountService = accountService;
+        this.accountAccess = accountAccess;
     }
 
     /**
@@ -36,7 +41,8 @@ public class AccountController {
         AccountDto account = accountService.createAccount(
                 request.getAccountType(),
                 request.getCurrency(),
-                request.getAccountNumber());
+                request.getAccountNumber(),
+                request.getOwnerId());
         return ResponseEntity.status(HttpStatus.CREATED).body(account);
     }
 
@@ -45,13 +51,15 @@ public class AccountController {
      * GET /api/v1/accounts/{accountId}
      */
     @GetMapping("/{accountId}")
+    @PreAuthorize("@accountAccess.canRead(#accountId)")
     public ResponseEntity<AccountDto> getAccount(@PathVariable UUID accountId) {
         AccountDto account = accountService.getAccount(accountId);
         return ResponseEntity.ok(account);
     }
 
     /**
-     * Lists all accounts with pagination.
+     * Lists accounts with pagination: all of them for an ADMIN, and only their own
+     * for a USER.
      * GET /api/v1/accounts?page=0&size=20&sort=createdAt,desc
      * 
      * @param pageable Pagination parameters (page, size, sort)
@@ -59,7 +67,9 @@ public class AccountController {
      */
     @GetMapping
     public ResponseEntity<Page<AccountDto>> listAccounts(Pageable pageable) {
-        Page<AccountDto> accounts = accountService.listAccounts(pageable);
+        Page<AccountDto> accounts = accountAccess.isAdmin()
+                ? accountService.listAccounts(pageable)
+                : accountService.listAccountsOwnedBy(accountAccess.callerId(), pageable);
         return ResponseEntity.ok(accounts);
     }
 
@@ -102,6 +112,9 @@ public class AccountController {
         @NotBlank
         private String currency;
         private String accountNumber;
+        // Subject ("sub" claim) of the owner's token; null for an internal account
+        @Size(min = 1, max = 255)
+        private String ownerId;
 
         public AccountType getAccountType() {
             return accountType;
@@ -125,6 +138,14 @@ public class AccountController {
 
         public void setAccountNumber(String accountNumber) {
             this.accountNumber = accountNumber;
+        }
+
+        public String getOwnerId() {
+            return ownerId;
+        }
+
+        public void setOwnerId(String ownerId) {
+            this.ownerId = ownerId;
         }
     }
 }

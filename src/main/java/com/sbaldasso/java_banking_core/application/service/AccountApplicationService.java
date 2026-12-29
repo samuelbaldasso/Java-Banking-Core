@@ -35,15 +35,16 @@ public class AccountApplicationService {
      * Creates a new account.
      */
     public AccountDto createAccount(AccountType accountType, String currency) {
-        return createAccount(accountType, currency, null);
+        return createAccount(accountType, currency, null, null);
     }
 
     /**
      * Creates a new account with an optional account number, which is encrypted in
-     * the database.
+     * the database, and an optional owner, identified by the subject of their token.
      */
-    public AccountDto createAccount(AccountType accountType, String currency, String accountNumber) {
-        Account account = Account.create(accountType, currency, accountNumber);
+    public AccountDto createAccount(AccountType accountType, String currency, String accountNumber,
+            String ownerId) {
+        Account account = Account.create(accountType, currency, accountNumber, ownerId);
 
         AccountJpaEntity entity = accountMapper.toEntity(account);
         accountRepository.save(entity);
@@ -72,6 +73,16 @@ public class AccountApplicationService {
     @Transactional(readOnly = true)
     public Page<AccountDto> listAccounts(Pageable pageable) {
         return accountRepository.findAll(pageable)
+                .map(accountMapper::toDomain)
+                .map(this::toDto);
+    }
+
+    /**
+     * Lists the accounts of one owner with pagination.
+     */
+    @Transactional(readOnly = true)
+    public Page<AccountDto> listAccountsOwnedBy(String ownerId, Pageable pageable) {
+        return accountRepository.findByOwnerId(ownerId, pageable)
                 .map(accountMapper::toDomain)
                 .map(this::toDto);
     }
@@ -134,6 +145,7 @@ public class AccountApplicationService {
                 account.getCurrencyCode(),
                 account.getStatus(),
                 account.getCreatedAt(),
-                account.getMaskedAccountNumber().orElse(null));
+                account.getMaskedAccountNumber().orElse(null),
+                account.getOwnerId().orElse(null));
     }
 }
