@@ -15,6 +15,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Outbox Processor - Polls the outbox table and publishes events to Kafka.
@@ -35,8 +37,11 @@ public class OutboxProcessor {
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
-    @Value("${ledger.outbox.processor.batch-size:100}")
+    @Value("${ledger.outbox.processor.batch-size:20}")
     private int batchSize;
+
+    @Value("${ledger.outbox.processor.send-timeout-ms:5000}")
+    private long sendTimeoutMs;
 
     @Value("${ledger.outbox.processor.max-retries:5}")
     private int maxRetries;
@@ -59,6 +64,8 @@ public class OutboxProcessor {
     /**
      * Polls the outbox table for pending events and publishes them to Kafka.
      * Runs periodically based on the configured polling interval.
+     * The rows stay locked until every event is sent, so a poll stops as soon as
+     * Kafka does not answer in time.
      */
     @Scheduled(fixedDelayString = "${ledger.outbox.processor.polling-interval-ms:5000}")
     @Transactional
@@ -74,7 +81,10 @@ public class OutboxProcessor {
             logger.info("Processing {} pending outbox events", pendingEvents.size());
 
             for (OutboxEventJpaEntity event : pendingEvents) {
-                processEvent(event);
+                if (!processEvent(event)) {
+                    logger.warn("Kafka did not answer in time, leaving the other events for the next poll");
+                    return;
+                }
             }
 
             logger.info("Completed processing {} outbox events", pendingEvents.size());
@@ -87,8 +97,10 @@ public class OutboxProcessor {
     /**
      * Processes a single outbox event.
      * Publishes to Kafka and updates the event status.
+     *
+     * @return false if Kafka did not answer in time
      */
-    private void processEvent(OutboxEventJpaEntity event) {
+    private boolean processEvent(OutboxEventJpaEntity event) {
         try {
             logger.debug("Processing outbox event: id={}, type={}, aggregateId={}",
                     event.getId(), event.getEventType(), event.getAggregateId());
@@ -102,10 +114,26 @@ public class OutboxProcessor {
 
             logger.info("Successfully processed outbox event: id={}, type={}",
                     event.getId(), event.getEventType());
+            return true;
 
         } catch (Exception e) {
             handleProcessingFailure(event, e);
+            return !isTimeout(e);
         }
+    }
+
+    /**
+     * The producer reports its own timeout when it cannot reach a broker, wrapped
+     * in a Spring exception.
+     */
+    private static boolean isTimeout(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof TimeoutException
+                    || cause instanceof org.apache.kafka.common.errors.TimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -119,7 +147,11 @@ public class OutboxProcessor {
         Object eventPayload = deserializePayload(event);
 
         // Publish to Kafka synchronously to ensure delivery before marking as processed
-        kafkaTemplate.send(topic, key, eventPayload).get();
+        try {
+            kafkaTemplate.send(topic, key, eventPayload).get(sendTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new TimeoutException("Kafka did not confirm the event within " + sendTimeoutMs + " ms");
+        }
 
         logger.debug("Published event to Kafka: topic={}, key={}", topic, key);
     }

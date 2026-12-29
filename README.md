@@ -52,7 +52,7 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 ## Known limitations
 
 - **No account ownership:** any user with the `USER` role can read and move money from any account. The API checks roles, not who owns the account.
-- **The outbox holds row locks while it waits for Kafka:** a slow broker means a long database transaction.
+- **The outbox holds row locks while it waits for Kafka:** a slow broker means a long database transaction. A poll sends up to 20 events and stops at the first one that takes more than 5 seconds, so the worst case is about 100 seconds.
 - **Failed events need manual work:** after 5 failed attempts an event is marked `FAILED`, and nothing sends it again.
 - **Accounts can be closed with a balance.**
 - **No key rotation:** account numbers saved with one encryption key cannot be read with another.
