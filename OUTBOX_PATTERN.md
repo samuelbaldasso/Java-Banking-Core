@@ -127,6 +127,25 @@ public class OutboxProcessor {
 }
 ```
 
+### Running More Than One Instance
+
+Every instance runs its own `OutboxProcessor`, and no distributed lock is needed. The query that reads pending events uses `FOR UPDATE SKIP LOCKED`:
+
+```sql
+SELECT * FROM outbox_events
+WHERE status = 'PENDING'
+ORDER BY created_at ASC
+LIMIT :limit
+FOR UPDATE SKIP LOCKED
+```
+
+- Each instance locks the rows it reads until its transaction ends, and the others skip those rows
+- If an instance crashes, PostgreSQL releases its locks and another instance picks the events up
+- Delivery is still at-least-once: a crash after the publish and before the commit sends the event again
+- Events may reach Kafka out of order, because two instances publish different batches at the same time
+
+`OutboxConcurrencyTest` runs two polls at the same time and checks that each event is published once.
+
 ## Configuration
 
 In `application.yaml`:
@@ -214,13 +233,6 @@ For high-throughput systems, consider migrating to **Debezium**:
 - Publishes events in real-time
 - Lower latency than polling
 - Same outbox table structure (no code changes needed!)
-
-### Distributed Locking
-
-For multi-instance deployments, add distributed locking:
-- Use ShedLock or similar
-- Prevents multiple processors from processing the same events
-- Ensures exactly-once processing across instances
 
 ## References
 
