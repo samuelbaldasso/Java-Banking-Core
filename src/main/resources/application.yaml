@@ -79,11 +79,8 @@ management:
 # Logging Configuration
 logging:
   level:
-    com.sbaldasso.java_banking_core: INFO
-    org.springframework.transaction: DEBUG
-    org.springframework.security: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    root: INFO
+    # To see each SQL statement while developing: LOGGING_LEVEL_ORG_HIBERNATE_SQL=DEBUG
 
 # Application Configuration
 ledger:

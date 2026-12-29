@@ -246,17 +246,15 @@ public class LedgerApplicationService {
          * Uses pessimistic locking to ensure serialized access.
          */
         private Map<UUID, Account> lockAccounts(List<UUID> accountIds) {
-                // 1. Remove duplicatas (distinct) para não travar o mesmo ID duas vezes
-                // 2. Ordena os UUIDs (Comparable) para garantir a ordem de travamento
-                // 3. Coleta para LISTA (que mantém a ordem)
+                // Always lock in UUID order, so two transactions on the same accounts cannot
+                // deadlock
                 List<UUID> sortedAccountIds = accountIds.stream()
                                 .distinct()
                                 .sorted()
-                                .toList(); // Java 16+ ou .collect(Collectors.toList())
+                                .toList();
 
                 Map<UUID, Account> accounts = new HashMap<>();
 
-                // Agora sim: iteração determinística
                 for (UUID accountId : sortedAccountIds) {
                         AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                                         .orElseThrow(() -> new InvalidAccountException(
