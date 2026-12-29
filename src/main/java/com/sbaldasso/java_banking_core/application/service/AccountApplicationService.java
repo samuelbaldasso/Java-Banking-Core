@@ -17,6 +17,10 @@ import java.util.UUID;
 /**
  * Application service for account operations.
  * Orchestrates account creation and management.
+ *
+ * Status changes lock the account row first. Without the lock, two concurrent
+ * changes read the same status and the last one to commit wins, so a block
+ * could overwrite CLOSED.
  */
 @Service
 @Transactional
@@ -80,7 +84,7 @@ public class AccountApplicationService {
      * Blocks an account.
      */
     public AccountDto blockAccount(UUID accountId) {
-        AccountJpaEntity entity = accountRepository.findById(accountId)
+        AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(entity);
@@ -96,7 +100,7 @@ public class AccountApplicationService {
      * Unblocks an account.
      */
     public AccountDto unblockAccount(UUID accountId) {
-        AccountJpaEntity entity = accountRepository.findById(accountId)
+        AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(entity);
@@ -112,7 +116,7 @@ public class AccountApplicationService {
      * Closes an account.
      */
     public AccountDto closeAccount(UUID accountId) {
-        AccountJpaEntity entity = accountRepository.findById(accountId)
+        AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(entity);
