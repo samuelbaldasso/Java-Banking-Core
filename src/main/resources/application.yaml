@@ -44,6 +44,9 @@ spring:
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
       acks: all
       retries: 3
+      properties:
+        # send() itself blocks while no broker is reachable; the default is 60 seconds
+        "[max.block.ms]": 5000
     consumer:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
@@ -79,8 +82,9 @@ ledger:
   outbox:
     processor:
       enabled: true
-      polling-interval-ms: 5000  # Poll every 5 seconds
-      batch-size: 100            # Process up to 100 events per batch
+      polling-interval-ms: 1000  # Poll every second
+      batch-size: 20             # Process up to 20 events per batch
+      send-timeout-ms: 5000      # Wait up to 5 seconds for Kafka to confirm each event
       max-retries: 5             # Max retry attempts before marking as FAILED
       retry-backoff-ms: 10000    # Wait 10 seconds after the first failure, doubling each time
 

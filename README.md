@@ -58,4 +58,3 @@ The same approach exposed two more bugs: concurrent duplicate requests got a dat
 - **Accounts can be closed with a balance.**
 - **No key rotation:** account numbers saved with one encryption key cannot be read with another.
 - **No load test yet**, so there are no throughput or latency numbers.
-
