@@ -51,6 +51,30 @@ The fix was to lock the row that both requests share: the original transaction. 
 
 The same approach exposed two more bugs: concurrent duplicate requests got a database error instead of the existing transaction, and a transfer from an empty account was accepted. All three are covered by [`LedgerConcurrencyTest`](./src/test/java/com/sbaldasso/java_banking_core/LedgerConcurrencyTest.java).
 
+## Load test
+
+20 clients post transfers for 30 seconds, each waiting for its answer before sending the next one:
+
+| Scenario | Transfers/s | p50 | p95 | p99 |
+|---|---|---|---|---|
+| Random pairs out of 200 accounts | 325 | 56 ms | 96 ms | 118 ms |
+| Every transfer leaves the same account | 57 | 352 ms | 440 ms | 554 ms |
+
+No request failed. The second scenario shows the cost of locking rows: the transfers run one at a time. Each one also adds up every entry of the account since its last daily snapshot, so a busy account gets slower during the day.
+
+The test also showed that the outbox does not keep up: it published about 20 events per second and left 12,145 waiting at the end.
+
+One run of each scenario on a laptop (Ryzen 7 6800HS, 14 GB of usable RAM, Windows 11), with k6, the app, PostgreSQL and Kafka on the same machine. Use the numbers to compare the scenarios, not as the capacity of a server.
+
+To repeat it, start the app as above with `LOGGING_LEVEL_ORG_HIBERNATE_SQL=INFO`, get an `ADMIN` token in `TOKEN` (see [AUTHENTICATION.md](./AUTHENTICATION.md)) and run:
+
+```bash
+docker run --rm -v "$PWD/load:/load" --add-host=host.docker.internal:host-gateway grafana/k6 run \
+  -e BASE_URL=http://host.docker.internal:8080 -e TOKEN="$TOKEN" -e SCENARIO=spread /load/transfers.js
+```
+
+`SCENARIO=one-payer` runs the second one. While the app runs, `/actuator/prometheus` exposes its metrics to an `ADMIN`.
+
 ## Known limitations
 
 - **The outbox holds row locks while it waits for Kafka:** a slow broker means a long database transaction.

@@ -125,6 +125,7 @@ curl -X GET http://localhost:8080/api/v1/balances/{accountId} \
 | POST | `/api/v1/transactions/{transactionId}/reverse` | Owner of the accounts that received the money, or ADMIN |
 | GET | `/api/v1/balances/**` | Owner or ADMIN |
 | GET | `/actuator/health` | Public (no auth) |
+| GET | `/actuator/prometheus` | ADMIN |
 
 ### Account Ownership
 

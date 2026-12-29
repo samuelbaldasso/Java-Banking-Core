@@ -64,6 +64,18 @@ spring:
           # JWK Set URI - public keys for JWT signature validation
           jwk-set-uri: http://localhost:8180/realms/banking-realm/protocol/openid-connect/certs
 
+# Metrics: /actuator/prometheus needs the ADMIN role
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    distribution:
+      percentiles-histogram:
+        # Lets Prometheus calculate the p95 of each endpoint
+        "[http.server.requests]": true
+
 # Logging Configuration
 logging:
   level:
