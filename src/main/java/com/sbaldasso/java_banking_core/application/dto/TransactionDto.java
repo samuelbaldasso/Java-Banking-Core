@@ -1,5 +1,6 @@
 package com.sbaldasso.java_banking_core.application.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
 import com.sbaldasso.java_banking_core.domain.valueobject.TransactionStatus;
 
@@ -18,6 +19,7 @@ public class TransactionDto {
     private Instant createdAt;
     private List<LedgerEntryDto> entries;
     private UUID reversalTransactionId;
+    private boolean replayed;
 
     public TransactionDto() {
     }
@@ -90,5 +92,18 @@ public class TransactionDto {
 
     public void setReversalTransactionId(UUID reversalTransactionId) {
         this.reversalTransactionId = reversalTransactionId;
+    }
+
+    /**
+     * True if the request was a retry and this transaction already existed. The API
+     * shows it in the HTTP status, not in the body.
+     */
+    @JsonIgnore
+    public boolean isReplayed() {
+        return replayed;
+    }
+
+    public void setReplayed(boolean replayed) {
+        this.replayed = replayed;
     }
 }
