@@ -155,7 +155,7 @@ public class LedgerApplicationService {
                         if (!reversesThisTransaction) {
                                 throw new DuplicateExternalIdException(reversalExternalId);
                         }
-                        return toDto(existingReversal);
+                        return toReplayedDto(existingReversal);
                 }
 
                 // Lock before creating the entries: their event time must be set while the
@@ -163,6 +163,9 @@ public class LedgerApplicationService {
                 Map<UUID, Account> accounts = lockAccounts(originalTransaction.getEntries().stream()
                                 .map(LedgerEntry::getAccountId)
                                 .toList());
+
+                // A reversal would leave money in a closed account
+                accounts.values().forEach(Account::validateNotClosed);
 
                 // Create reversal transaction
                 LedgerTransaction reversalTransaction = transactionProcessor.createReversal(
@@ -227,7 +230,7 @@ public class LedgerApplicationService {
                 if (existing.getEventType() != command.getEventType() || !existingEntries.equals(commandEntries)) {
                         throw new DuplicateExternalIdException(command.getExternalId());
                 }
-                return toDto(existing);
+                return toReplayedDto(existing);
         }
 
         /** Counts equal entries, so the comparison ignores order but not repetition. */
@@ -327,6 +330,13 @@ public class LedgerApplicationService {
                                                 command.getEventType(),
                                                 eventTime))
                                 .collect(Collectors.toList());
+        }
+
+        /** Marks the DTO as the answer to a retry, not to a new transaction. */
+        private TransactionDto toReplayedDto(LedgerTransaction transaction) {
+                TransactionDto dto = toDto(transaction);
+                dto.setReplayed(true);
+                return dto;
         }
 
         /**

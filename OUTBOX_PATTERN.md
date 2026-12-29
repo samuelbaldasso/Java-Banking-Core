@@ -28,7 +28,7 @@ The Transactional Outbox pattern solves this by:
    - The `OutboxProcessor` polls the outbox table
    - Publishes pending events to Kafka
    - Marks successfully published events as processed
-   - Retries failed events with exponential backoff
+   - Retries failed events with exponential backoff: waits at least 10, 20, 40 and 80 seconds between the 5 attempts, and never more than one hour
 
 ## Architecture
 
@@ -50,7 +50,7 @@ The Transactional Outbox pattern solves this by:
                  │  • outbox_events    │
                  └─────────────────────┘
                             │
-                            │ Poll every 5s
+                            │ Poll every 1s
                             ▼
                   ┌─────────────────────┐
                   │  OutboxProcessor    │
@@ -91,6 +91,7 @@ public class OutboxEventJpaEntity {
     Integer retryCount;
     String lastError;
     OutboxEventStatus status; // PENDING, PROCESSED, FAILED
+    Instant nextAttemptAt;   // null until the first failure
 }
 ```
 
@@ -135,10 +136,11 @@ ledger:
   outbox:
     processor:
       enabled: true
-      polling-interval-ms: 5000  # Poll every 5 seconds
-      batch-size: 100            # Process up to 100 events per batch
+      polling-interval-ms: 1000  # Poll every second
+      batch-size: 20             # Process up to 20 events per batch
+      send-timeout-ms: 5000      # Wait up to 5 seconds for Kafka to confirm each event
       max-retries: 5             # Max retry attempts before FAILED
-      retry-backoff-ms: 1000     # Wait between retries
+      retry-backoff-ms: 10000    # Wait after the first failure, doubling each time
 ```
 
 ## Delivery Guarantees
@@ -167,7 +169,7 @@ Outbox status - Pending: 0, Failed: 0
 
 ### Failed Events
 
-Events that fail after max retries are marked as `FAILED`:
+Events that fail after max retries are marked as `FAILED`. With the default configuration, this happens after Kafka refuses an event for about 2.5 minutes:
 - Check the `last_error` column for failure reason
 - Requires manual intervention to republish
 
@@ -197,10 +199,11 @@ See `OutboxIntegrationTest.java` for comprehensive tests covering:
 
 ## Trade-offs
 
-1. **Latency**: Events are published asynchronously (5-second delay by default)
+1. **Latency**: Events are published asynchronously (1-second delay by default). With 20 events per poll, one instance publishes about 20 events per second at most
 2. **At-Least-Once**: Consumers must handle duplicate events
 3. **Database Load**: Additional table to maintain and poll
 4. **Complexity**: More moving parts than direct publishing
+5. **Long transactions when Kafka is slow**: The processor keeps the database transaction and the row locks open while it waits for Kafka to confirm each event. A poll stops at the first event that takes more than 5 seconds. In the worst case, 20 events that each take just under 5 seconds hold the transaction for about 100 seconds. An event that timed out may still reach Kafka later, so it can be delivered twice
 
 ## Future Enhancements
 

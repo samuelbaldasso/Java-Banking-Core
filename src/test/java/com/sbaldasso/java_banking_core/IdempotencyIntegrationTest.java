@@ -16,6 +16,9 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.util.UUID;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -40,7 +43,10 @@ class IdempotencyIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").with(user("admin").roles("ADMIN")))
+                .apply(springSecurity())
+                .build();
         customer = accounts.createAccount(AccountType.ASSET, "BRL").getAccountId().toString();
         funding = accounts.createAccount(AccountType.LIABILITY, "BRL").getAccountId().toString();
     }
@@ -54,8 +60,9 @@ class IdempotencyIntegrationTest {
 
         // Entry order and trailing zeros do not change the content
         postTransaction(externalId, "DEPOSIT", entry(funding, "10.00", "CREDIT"), debit)
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.transactionId").value(transactionId));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.transactionId").value(transactionId))
+                .andExpect(jsonPath("$.replayed").doesNotExist());
     }
 
     @Test
@@ -93,7 +100,7 @@ class IdempotencyIntegrationTest {
         String reversalId = transactionId(reverse(first, reversalExternalId));
 
         reverse(first, reversalExternalId)
-                .andExpect(status().isCreated())
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.transactionId").value(reversalId));
         reverse(second, reversalExternalId).andExpect(status().isConflict());
     }

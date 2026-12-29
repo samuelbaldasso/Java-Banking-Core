@@ -88,14 +88,15 @@ curl -X POST http://localhost:8080/api/v1/accounts \
   -H "Content-Type: application/json" \
   -d '{
     "accountType": "ASSET",
-    "currency": "BRL"
+    "currency": "BRL",
+    "ownerId": "a5b1c2d3-e4f5-6789-0abc-def123456789"
   }'
 
-# Get account details (requires USER or ADMIN role)
+# Get account details (requires the account's owner or the ADMIN role)
 curl -X GET http://localhost:8080/api/v1/accounts/{accountId} \
   -H "Authorization: Bearer $TOKEN"
 
-# Query balances (requires USER or ADMIN role)
+# Query balances (requires the account's owner or the ADMIN role)
 curl -X GET http://localhost:8080/api/v1/balances/{accountId} \
   -H "Authorization: Bearer $TOKEN"
 ```
@@ -107,21 +108,30 @@ curl -X GET http://localhost:8080/api/v1/balances/{accountId} \
 | Role | Description | Permissions |
 |------|-------------|-------------|
 | **ADMIN** | Administrator | Full access - can create, read, update, and manage accounts |
-| **USER** | Regular User | Read and write access - can view accounts, create transactions, query balances |
+| **USER** | Regular User | Only their own accounts - can view them, query their balances and move money out of them |
 
 ### Endpoint Permissions
 
 | HTTP Method | Endpoint | Required Role |
 |------------|----------|---------------|
 | POST | `/api/v1/accounts` | ADMIN |
-| GET | `/api/v1/accounts/**` | USER or ADMIN |
+| GET | `/api/v1/accounts` | USER (own accounts only) or ADMIN |
+| GET | `/api/v1/accounts/{accountId}` | Owner or ADMIN |
 | POST | `/api/v1/accounts/*/block` | ADMIN |
 | POST | `/api/v1/accounts/*/unblock` | ADMIN |
 | POST | `/api/v1/accounts/*/close` | ADMIN |
-| POST | `/api/v1/transactions/**` | USER or ADMIN |
-| GET | `/api/v1/balances/**` | USER or ADMIN |
+| POST | `/api/v1/transactions` | Owner of the accounts the money leaves, or ADMIN |
+| GET | `/api/v1/transactions/{transactionId}` | Owner of an account in the transaction, or ADMIN |
+| POST | `/api/v1/transactions/{transactionId}/reverse` | Owner of the accounts that received the money, or ADMIN |
+| GET | `/api/v1/balances/**` | Owner or ADMIN |
 | GET | `/actuator/health` | Public (no auth) |
 | GET | `/actuator/prometheus` | ADMIN |
+
+### Account Ownership
+
+An ADMIN sets the owner when creating the account: `ownerId` is the `sub` claim of the owner's token, which is the user's ID in Keycloak. It cannot be changed through the API.
+
+An account without `ownerId` is internal, and only an ADMIN can use it. Accounts created before this field existed have no owner either: set `accounts.owner_id` in the database to give a USER access.
 
 ## JWT Token Structure
 
@@ -271,6 +281,7 @@ export ENCRYPTION_KEY=very_strong_encryption_key_here
 **Possible causes:**
 - User doesn't have required role
 - Token is valid but lacks permissions
+- The account belongs to someone else, or has no owner
 
 **Solution:**
 - Verify user has correct roles assigned in Keycloak

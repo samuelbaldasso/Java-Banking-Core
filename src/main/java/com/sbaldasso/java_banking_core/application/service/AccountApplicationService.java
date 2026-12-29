@@ -17,6 +17,10 @@ import java.util.UUID;
 /**
  * Application service for account operations.
  * Orchestrates account creation and management.
+ *
+ * Status changes lock the account row first. Without the lock, two concurrent
+ * changes read the same status and the last one to commit wins, so a block
+ * could overwrite CLOSED.
  */
 @Service
 @Transactional
@@ -24,26 +28,30 @@ public class AccountApplicationService {
 
     private final AccountJpaRepository accountRepository;
     private final AccountMapper accountMapper;
+    private final BalanceApplicationService balanceService;
 
     public AccountApplicationService(AccountJpaRepository accountRepository,
-            AccountMapper accountMapper) {
+            AccountMapper accountMapper,
+            BalanceApplicationService balanceService) {
         this.accountRepository = accountRepository;
         this.accountMapper = accountMapper;
+        this.balanceService = balanceService;
     }
 
     /**
      * Creates a new account.
      */
     public AccountDto createAccount(AccountType accountType, String currency) {
-        return createAccount(accountType, currency, null);
+        return createAccount(accountType, currency, null, null);
     }
 
     /**
      * Creates a new account with an optional account number, which is encrypted in
-     * the database.
+     * the database, and an optional owner, identified by the subject of their token.
      */
-    public AccountDto createAccount(AccountType accountType, String currency, String accountNumber) {
-        Account account = Account.create(accountType, currency, accountNumber);
+    public AccountDto createAccount(AccountType accountType, String currency, String accountNumber,
+            String ownerId) {
+        Account account = Account.create(accountType, currency, accountNumber, ownerId);
 
         AccountJpaEntity entity = accountMapper.toEntity(account);
         accountRepository.save(entity);
@@ -77,10 +85,20 @@ public class AccountApplicationService {
     }
 
     /**
+     * Lists the accounts of one owner with pagination.
+     */
+    @Transactional(readOnly = true)
+    public Page<AccountDto> listAccountsOwnedBy(String ownerId, Pageable pageable) {
+        return accountRepository.findByOwnerId(ownerId, pageable)
+                .map(accountMapper::toDomain)
+                .map(this::toDto);
+    }
+
+    /**
      * Blocks an account.
      */
     public AccountDto blockAccount(UUID accountId) {
-        AccountJpaEntity entity = accountRepository.findById(accountId)
+        AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(entity);
@@ -96,7 +114,7 @@ public class AccountApplicationService {
      * Unblocks an account.
      */
     public AccountDto unblockAccount(UUID accountId) {
-        AccountJpaEntity entity = accountRepository.findById(accountId)
+        AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(entity);
@@ -109,14 +127,15 @@ public class AccountApplicationService {
     }
 
     /**
-     * Closes an account.
+     * Closes an account, which must have a zero balance.
+     * The lock keeps money from arriving between the balance check and the close.
      */
     public AccountDto closeAccount(UUID accountId) {
-        AccountJpaEntity entity = accountRepository.findById(accountId)
+        AccountJpaEntity entity = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new InvalidAccountException("Account not found: " + accountId));
 
         Account account = accountMapper.toDomain(entity);
-        account.close();
+        account.close(balanceService.getBalance(accountId).getBalance());
 
         entity.setStatus(account.getStatus());
         accountRepository.save(entity);
@@ -134,6 +153,7 @@ public class AccountApplicationService {
                 account.getCurrencyCode(),
                 account.getStatus(),
                 account.getCreatedAt(),
-                account.getMaskedAccountNumber().orElse(null));
+                account.getMaskedAccountNumber().orElse(null),
+                account.getOwnerId().orElse(null));
     }
 }

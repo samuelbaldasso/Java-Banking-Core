@@ -4,6 +4,7 @@ import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountStatus;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.Objects;
@@ -18,7 +19,9 @@ import java.util.regex.Pattern;
  * Business Rules:
  * - One account, one currency (multi-currency requires multiple accounts)
  * - Accounts are never deleted, only closed
+ * - A closed account has a zero balance, and no transaction can change it
  * - Only ACTIVE accounts can accept new transactions
+ * - An account without an owner is internal: only an administrator can use it
  */
 public class Account {
     private static final Pattern ACCOUNT_NUMBER = Pattern.compile("[A-Za-z0-9-]{5,34}");
@@ -29,31 +32,35 @@ public class Account {
     private AccountStatus status;
     private final Instant createdAt;
     private final String accountNumber; // Sensitive: keep it out of logs and toString
+    private final String ownerId;
 
     // Package-private constructor for reconstitution from repository
     Account(UUID accountId, AccountType accountType, Currency currency,
-            AccountStatus status, Instant createdAt, String accountNumber) {
+            AccountStatus status, Instant createdAt, String accountNumber, String ownerId) {
         this.accountId = accountId;
         this.accountType = accountType;
         this.currency = currency;
         this.status = status;
         this.createdAt = createdAt;
         this.accountNumber = accountNumber;
+        this.ownerId = ownerId;
     }
 
     /**
      * Creates a new account (factory method).
      */
     public static Account create(AccountType accountType, String currencyCode) {
-        return create(accountType, currencyCode, null);
+        return create(accountType, currencyCode, null, null);
     }
 
     /**
-     * Creates a new account with an optional bank account number.
+     * Creates a new account with an optional bank account number and an optional
+     * owner.
      * 
      * @throws InvalidAccountException if the account number is malformed
      */
-    public static Account create(AccountType accountType, String currencyCode, String accountNumber) {
+    public static Account create(AccountType accountType, String currencyCode, String accountNumber,
+            String ownerId) {
         Objects.requireNonNull(accountType, "Account type cannot be null");
         Objects.requireNonNull(currencyCode, "Currency code cannot be null");
         if (accountNumber != null && !ACCOUNT_NUMBER.matcher(accountNumber).matches()) {
@@ -67,7 +74,8 @@ public class Account {
                 Currency.getInstance(currencyCode),
                 AccountStatus.ACTIVE,
                 Instant.now(),
-                accountNumber);
+                accountNumber,
+                ownerId);
     }
 
     /**
@@ -75,7 +83,7 @@ public class Account {
      * original identity instead of minting a new one.
      */
     public static Account reconstitute(UUID accountId, AccountType accountType, String currencyCode,
-            AccountStatus status, Instant createdAt, String accountNumber) {
+            AccountStatus status, Instant createdAt, String accountNumber, String ownerId) {
         Objects.requireNonNull(accountId, "Account ID cannot be null");
         Objects.requireNonNull(accountType, "Account type cannot be null");
         Objects.requireNonNull(currencyCode, "Currency code cannot be null");
@@ -88,7 +96,8 @@ public class Account {
                 Currency.getInstance(currencyCode),
                 status,
                 createdAt,
-                accountNumber);
+                accountNumber,
+                ownerId);
     }
 
     /**
@@ -101,6 +110,19 @@ public class Account {
             throw new InvalidAccountException(
                     String.format("Account %s is %s and cannot accept transactions",
                             accountId, status));
+        }
+    }
+
+    /**
+     * Validates that this account is not closed. Unlike new transactions, a
+     * reversal is allowed on a blocked account.
+     * 
+     * @throws InvalidAccountException if this account is closed
+     */
+    public void validateNotClosed() {
+        if (status == AccountStatus.CLOSED) {
+            throw new InvalidAccountException(
+                    String.format("Account %s is CLOSED and its transactions cannot be reversed", accountId));
         }
     }
 
@@ -139,10 +161,16 @@ public class Account {
 
     /**
      * Closes this account permanently.
-     * Note: In a real system, you'd typically check if balance is zero before
-     * closing.
+     * 
+     * @param balance Current balance of this account
+     * @throws InvalidAccountException if the account still has money, which nobody
+     *                                 could move after the close
      */
-    public void close() {
+    public void close(BigDecimal balance) {
+        if (balance.signum() != 0) {
+            throw new InvalidAccountException(
+                    String.format("Account %s cannot be closed with a balance of %s", accountId, balance));
+        }
         this.status = AccountStatus.CLOSED;
     }
 
@@ -180,6 +208,10 @@ public class Account {
      */
     public Optional<String> getMaskedAccountNumber() {
         return getAccountNumber().map(number -> "****" + number.substring(number.length() - 2));
+    }
+
+    public Optional<String> getOwnerId() {
+        return Optional.ofNullable(ownerId);
     }
 
     public boolean isActive() {

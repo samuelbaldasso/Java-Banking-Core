@@ -6,7 +6,9 @@ import com.sbaldasso.java_banking_core.application.service.AccountApplicationSer
 import com.sbaldasso.java_banking_core.application.service.BalanceApplicationService;
 import com.sbaldasso.java_banking_core.application.service.LedgerApplicationService;
 import com.sbaldasso.java_banking_core.application.service.SnapshotApplicationService;
+import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
+import com.sbaldasso.java_banking_core.domain.valueobject.AccountStatus;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
@@ -14,6 +16,8 @@ import com.sbaldasso.java_banking_core.domain.valueobject.TransactionStatus;
 import com.sbaldasso.java_banking_core.infrastructure.persistence.repository.LedgerTransactionJpaRepository;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -30,6 +34,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -37,6 +42,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -100,6 +108,28 @@ class LedgerConcurrencyTest {
         assertEquals(new BigDecimal("10.00"), balances.getBalance(customer).getBalance());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "block", "unblock" })
+    void shouldKeepAccountClosedWhenItsStatusChangesDuringTheClose(String change) throws Exception {
+        UUID account = account(AccountType.ASSET);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> statusChange = transactionTemplate.execute(status -> {
+                accounts.closeAccount(account);
+                transactions.flush();
+                Future<?> pending = pool.submit(() -> change.equals("block")
+                        ? accounts.blockAccount(account)
+                        : accounts.unblockAccount(account));
+                awaitBlockedOrDone(pending);
+                return pending;
+            });
+
+            ExecutionException refused = assertThrows(ExecutionException.class, statusChange::get);
+            assertInstanceOf(InvalidAccountException.class, refused.getCause());
+        }
+        assertEquals(AccountStatus.CLOSED, accounts.getAccount(account).getStatus());
+    }
+
     @Test
     void shouldRejectTransferWithoutFunds() {
         UUID a = account(AccountType.ASSET);
@@ -147,6 +177,52 @@ class LedgerConcurrencyTest {
     }
 
     @Test
+    void shouldRefuseToCloseAccountThatReceivesMoneyDuringTheClose() throws Exception {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> close = transactionTemplate.execute(status -> {
+                ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+                transactions.flush();
+                Future<?> pending = pool.submit(() -> accounts.closeAccount(customer));
+                awaitBlockedOrDone(pending);
+                return pending;
+            });
+
+            ExecutionException refused = assertThrows(ExecutionException.class, close::get);
+            assertInstanceOf(InvalidAccountException.class, refused.getCause());
+        }
+        assertEquals(AccountStatus.ACTIVE, accounts.getAccount(customer).getStatus());
+    }
+
+    @Test
+    void shouldCloseAccountOnlyAfterItIsEmpty() {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+
+        assertThrows(InvalidAccountException.class, () -> accounts.closeAccount(customer));
+        assertEquals(AccountStatus.ACTIVE, accounts.getAccount(customer).getStatus());
+
+        ledger.postTransaction(transfer(UUID.randomUUID(), funding, customer, "10"));
+        assertEquals(AccountStatus.CLOSED, accounts.closeAccount(customer).getStatus());
+    }
+
+    @Test
+    void shouldRefuseReversalThatPutsMoneyInClosedAccount() {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        UUID shop = account(AccountType.ASSET);
+        ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+        UUID purchase = ledger.postTransaction(transfer(UUID.randomUUID(), shop, customer, "10")).getTransactionId();
+        accounts.closeAccount(customer);
+
+        assertThrows(InvalidAccountException.class, () -> ledger.reverseTransaction(purchase, UUID.randomUUID()));
+        assertEquals(new BigDecimal("0.00"), balances.getBalance(customer).getBalance());
+    }
+
+    @Test
     void shouldReturnConflictWhenExternalIdIsReusedWithOtherAccounts() throws Exception {
         UUID externalId = UUID.randomUUID();
         UUID funding = account(AccountType.LIABILITY);
@@ -156,7 +232,10 @@ class LedgerConcurrencyTest {
                   {"accountId": "%s", "amount": 10, "currency": "BRL", "entryType": "DEBIT"},
                   {"accountId": "%s", "amount": 10, "currency": "BRL", "entryType": "CREDIT"}]}
                 """.formatted(externalId, account(AccountType.ASSET), account(AccountType.LIABILITY));
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .defaultRequest(get("/").with(user("admin").roles("ADMIN")))
+                .apply(springSecurity())
+                .build();
 
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<Integer> response = transactionTemplate.execute(status -> {
