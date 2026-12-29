@@ -164,6 +164,9 @@ public class LedgerApplicationService {
                                 .map(LedgerEntry::getAccountId)
                                 .toList());
 
+                // A reversal would leave money in a closed account
+                accounts.values().forEach(Account::validateNotClosed);
+
                 // Create reversal transaction
                 LedgerTransaction reversalTransaction = transactionProcessor.createReversal(
                                 originalTransaction,

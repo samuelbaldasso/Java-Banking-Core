@@ -6,7 +6,9 @@ import com.sbaldasso.java_banking_core.application.service.AccountApplicationSer
 import com.sbaldasso.java_banking_core.application.service.BalanceApplicationService;
 import com.sbaldasso.java_banking_core.application.service.LedgerApplicationService;
 import com.sbaldasso.java_banking_core.application.service.SnapshotApplicationService;
+import com.sbaldasso.java_banking_core.domain.exception.InvalidAccountException;
 import com.sbaldasso.java_banking_core.domain.exception.InvalidTransactionException;
+import com.sbaldasso.java_banking_core.domain.valueobject.AccountStatus;
 import com.sbaldasso.java_banking_core.domain.valueobject.AccountType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EntryType;
 import com.sbaldasso.java_banking_core.domain.valueobject.EventType;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -144,6 +147,52 @@ class LedgerConcurrencyTest {
         }
 
         assertEquals(new BigDecimal("10.00"), balances.getBalance(customer).getBalance());
+    }
+
+    @Test
+    void shouldRefuseToCloseAccountThatReceivesMoneyDuringTheClose() throws Exception {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> close = transactionTemplate.execute(status -> {
+                ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+                transactions.flush();
+                Future<?> pending = pool.submit(() -> accounts.closeAccount(customer));
+                awaitBlockedOrDone(pending);
+                return pending;
+            });
+
+            ExecutionException refused = assertThrows(ExecutionException.class, close::get);
+            assertInstanceOf(InvalidAccountException.class, refused.getCause());
+        }
+        assertEquals(AccountStatus.ACTIVE, accounts.getAccount(customer).getStatus());
+    }
+
+    @Test
+    void shouldCloseAccountOnlyAfterItIsEmpty() {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+
+        assertThrows(InvalidAccountException.class, () -> accounts.closeAccount(customer));
+        assertEquals(AccountStatus.ACTIVE, accounts.getAccount(customer).getStatus());
+
+        ledger.postTransaction(transfer(UUID.randomUUID(), funding, customer, "10"));
+        assertEquals(AccountStatus.CLOSED, accounts.closeAccount(customer).getStatus());
+    }
+
+    @Test
+    void shouldRefuseReversalThatPutsMoneyInClosedAccount() {
+        UUID funding = account(AccountType.LIABILITY);
+        UUID customer = account(AccountType.ASSET);
+        UUID shop = account(AccountType.ASSET);
+        ledger.postTransaction(transfer(UUID.randomUUID(), customer, funding, "10"));
+        UUID purchase = ledger.postTransaction(transfer(UUID.randomUUID(), shop, customer, "10")).getTransactionId();
+        accounts.closeAccount(customer);
+
+        assertThrows(InvalidAccountException.class, () -> ledger.reverseTransaction(purchase, UUID.randomUUID()));
+        assertEquals(new BigDecimal("0.00"), balances.getBalance(customer).getBalance());
     }
 
     @Test
